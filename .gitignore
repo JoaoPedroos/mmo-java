@@ -1,0 +1,11 @@
+.gradle/
+build/
+out/
+.idea/
+*.iml
+.vscode/
+*.class
+*.jar
+*.db
+*.sqlite
+.env

@@ -1,0 +1,5 @@
+rootProject.name = 'mmo-java'
+
+include 'mmo-shared'
+// Sprint 2: include 'mmo-client'
+// Sprint 3: include 'mmo-server'
