@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "world": {
+    "worldId": "starter_plains",
+    "tickRateHz": 20,
+    "groundY": 0.0,
+    "bounds": {
+      "minX": -40.0,
+      "maxX": 40.0,
+      "minZ": -40.0,
+      "maxZ": 40.0
+    }
+  },
+  "playerDefaults": {
+    "entityType": "PLAYER",
+    "initialState": "ACTIVE",
+    "level": 1,
+    "maxHp": 200,
+    "moveSpeed": 7.0,
+    "maxAllowedSpeedMultiplier": 1.15,
+    "spawnPoint": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0,
+      "yaw": 0.0
+    },
+    "sealable": true,
+    "sealRequirements": {
+      "minLevel": 20,
+      "requiredState": "ACTIVE",
+      "outOfCombatRequired": true
+    },
+    "visual": {
+      "assetPath": "characters/player_default.glb",
+      "placeholderBox": {
+        "width": 0.9,
+        "height": 1.8,
+        "depth": 0.9,
+        "colorRgb": [0.20, 0.65, 0.95]
+      }
+    }
+  },
+  "mobTemplates": [
+    {
+      "templateId": "goblin_scout",
+      "displayName": "Goblin",
+      "entityType": "MONSTER",
+      "initialState": "ACTIVE",
+      "level": 2,
+      "maxHp": 120,
+      "moveSpeed": 3.2,
+      "chaseSpeed": 4.8,
+      "returnSpeed": 6.0,
+      "patrolRadius": 6.0,
+      "patrolPauseMinMs": 1500,
+      "patrolPauseMaxMs": 3500,
+      "waypointTolerance": 0.25,
+      "aggroRadius": 6.0,
+      "leashRadius": 16.0,
+      "attackRange": 1.8,
+      "attackDamage": 12,
+      "attackCooldownMs": 1500,
+      "respawnSeconds": 20,
+      "aiStates": [
+        "IDLE",
+        "PATROL",
+        "CHASE",
+        "ATTACK",
+        "RETURN",
+        "DEAD"
+      ],
+      "sealable": false,
+      "sealRequirements": null,
+      "visual": {
+        "assetPath": "mobs/goblin_scout.glb",
+        "placeholderBox": {
+          "width": 0.8,
+          "height": 1.3,
+          "depth": 0.8,
+          "colorRgb": [0.25, 0.75, 0.25]
+        }
+      }
+    }
+  ],
+  "spawns": [
+    {
+      "spawnId": "starter_goblin_01",
+      "entityId": "00000000-0000-4000-8000-000000000101",
+      "templateId": "goblin_scout",
+      "position": {
+        "x": 10.0,
+        "y": 0.0,
+        "z": -10.0,
+        "yaw": 0.0
+      }
+    }
+  ]
+}

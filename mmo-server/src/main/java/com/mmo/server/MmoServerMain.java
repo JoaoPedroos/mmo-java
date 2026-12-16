@@ -1,0 +1,42 @@
+package com.mmo.server;
+
+import com.mmo.server.config.WorldConfig;
+import com.mmo.server.config.WorldConfigLoader;
+import com.mmo.server.net.MmoNettyServer;
+import com.mmo.server.world.GameLoop;
+import com.mmo.server.world.GameWorld;
+
+import java.nio.file.Path;
+
+public final class MmoServerMain {
+
+    private MmoServerMain() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        int port = args.length >= 1 ? Integer.parseInt(args[0]) : MmoNettyServer.DEFAULT_PORT;
+        WorldConfig config = args.length >= 2
+                ? WorldConfigLoader.load(Path.of(args[1]))
+                : WorldConfigLoader.loadDefault();
+
+        GameWorld world = new GameWorld(config);
+        GameLoop loop = new GameLoop(world);
+        MmoNettyServer server = new MmoNettyServer(world, port);
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            server.close();
+            loop.close();
+        }, "mmo-server-shutdown"));
+
+        loop.start();
+        int boundPort = server.start();
+        System.out.println(
+                "[mmo-server] Online na porta " + boundPort
+                        + " | world=" + config.world().worldId()
+                        + " | tickRate=" + world.tickRateHz() + "Hz"
+                        + " | mobs=" + world.mobCount()
+        );
+
+        server.awaitShutdown();
+    }
+}

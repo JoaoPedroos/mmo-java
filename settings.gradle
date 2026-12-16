@@ -2,4 +2,4 @@ rootProject.name = 'mmo-java'
 
 include 'mmo-shared'
 include 'mmo-client'
-// Sprint 3: include 'mmo-server'
+include 'mmo-server'
