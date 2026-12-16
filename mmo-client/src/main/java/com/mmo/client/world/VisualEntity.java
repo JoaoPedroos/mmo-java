@@ -1,0 +1,200 @@
+package com.mmo.client.world;
+
+import com.mmo.shared.model.EntityState;
+import com.mmo.shared.model.EntityType;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Representacao puramente visual de uma entidade recebida do servidor.
+ * Nao possui nenhuma logica autoritativa (sem IA, HP ou validacao de movimento).
+ */
+public final class VisualEntity {
+
+    public static final float INTERPOLATION_RATE = 14.0f;
+    public static final float TELEPORT_SNAP_DISTANCE_SQ = 100.0f; // 10 unidades
+    private static final float SNAP_EPSILON_SQ = 1e-6f;
+    private static final float PI = (float) Math.PI;
+    private static final float TWO_PI = (float) (Math.PI * 2.0);
+
+    private final UUID entityId;
+    private final EntityType entityType;
+    private final boolean localPlayer;
+
+    private String name;
+    private EntityState state;
+
+    private float renderX;
+    private float renderY;
+    private float renderZ;
+    private float renderYaw;
+
+    private float targetX;
+    private float targetY;
+    private float targetZ;
+    private float targetYaw;
+
+    public VisualEntity(
+            UUID entityId,
+            EntityType entityType,
+            String name,
+            EntityState state,
+            boolean localPlayer,
+            float x,
+            float y,
+            float z,
+            float yaw
+    ) {
+        this.entityId = Objects.requireNonNull(entityId, "entityId");
+        this.entityType = Objects.requireNonNull(entityType, "entityType");
+        this.name = Objects.requireNonNull(name, "name");
+        this.state = Objects.requireNonNull(state, "state");
+        this.localPlayer = localPlayer;
+        snapTo(x, y, z, yaw);
+    }
+
+    public void updateMetadata(String name, EntityState state) {
+        this.name = Objects.requireNonNull(name, "name");
+        this.state = Objects.requireNonNull(state, "state");
+    }
+
+    public void snapTo(float x, float y, float z, float yaw) {
+        if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z) || !Float.isFinite(yaw)) {
+            return;
+        }
+        this.renderX = x;
+        this.renderY = y;
+        this.renderZ = z;
+        this.renderYaw = yaw;
+        this.targetX = x;
+        this.targetY = y;
+        this.targetZ = z;
+        this.targetYaw = yaw;
+    }
+
+    public void applyAuthoritativeTarget(float x, float y, float z, float yaw) {
+        if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z) || !Float.isFinite(yaw)) {
+            return;
+        }
+        float dx = x - renderX;
+        float dy = y - renderY;
+        float dz = z - renderZ;
+        float distSq = (dx * dx) + (dy * dy) + (dz * dz);
+
+        if (distSq >= TELEPORT_SNAP_DISTANCE_SQ) {
+            snapTo(x, y, z, yaw);
+            return;
+        }
+
+        this.targetX = x;
+        this.targetY = y;
+        this.targetZ = z;
+        this.targetYaw = yaw;
+    }
+
+    public void interpolate(float deltaTime) {
+        if (!Float.isFinite(deltaTime) || deltaTime <= 0.0f) {
+            return;
+        }
+
+        float alpha = 1.0f - (float) Math.exp(-INTERPOLATION_RATE * deltaTime);
+        if (alpha > 1.0f) {
+            alpha = 1.0f;
+        }
+
+        float dx = targetX - renderX;
+        float dy = targetY - renderY;
+        float dz = targetZ - renderZ;
+        float distSq = (dx * dx) + (dy * dy) + (dz * dz);
+
+        if (distSq <= SNAP_EPSILON_SQ) {
+            renderX = targetX;
+            renderY = targetY;
+            renderZ = targetZ;
+        } else {
+            renderX += dx * alpha;
+            renderY += dy * alpha;
+            renderZ += dz * alpha;
+        }
+
+        float yawDiff = wrapAngleDiff(targetYaw - renderYaw);
+        if (Math.abs(yawDiff) <= 1e-4f) {
+            renderYaw = targetYaw;
+        } else {
+            renderYaw = normalizeAngle(renderYaw + (yawDiff * alpha));
+        }
+    }
+
+    private static float wrapAngleDiff(float diff) {
+        float wrapped = diff % TWO_PI;
+        if (wrapped > PI) {
+            wrapped -= TWO_PI;
+        } else if (wrapped < -PI) {
+            wrapped += TWO_PI;
+        }
+        return wrapped;
+    }
+
+    private static float normalizeAngle(float angle) {
+        float normalized = angle % TWO_PI;
+        if (normalized > PI) {
+            normalized -= TWO_PI;
+        } else if (normalized < -PI) {
+            normalized += TWO_PI;
+        }
+        return normalized;
+    }
+
+    public UUID entityId() {
+        return entityId;
+    }
+
+    public EntityType entityType() {
+        return entityType;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public EntityState state() {
+        return state;
+    }
+
+    public boolean isLocalPlayer() {
+        return localPlayer;
+    }
+
+    public float renderX() {
+        return renderX;
+    }
+
+    public float renderY() {
+        return renderY;
+    }
+
+    public float renderZ() {
+        return renderZ;
+    }
+
+    public float renderYaw() {
+        return renderYaw;
+    }
+
+    public float targetX() {
+        return targetX;
+    }
+
+    public float targetY() {
+        return targetY;
+    }
+
+    public float targetZ() {
+        return targetZ;
+    }
+
+    public float targetYaw() {
+        return targetYaw;
+    }
+}

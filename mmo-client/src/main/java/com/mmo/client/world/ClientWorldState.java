@@ -1,0 +1,158 @@
+package com.mmo.client.world;
+
+import com.mmo.shared.model.EntityState;
+import com.mmo.shared.model.EntityType;
+import com.mmo.shared.protocol.Packet;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Gerenciador de estado visual do cliente desacoplado de OpenGL/GLFW.
+ * Consome pacotes recebidos do servidor na thread principal e mantem as entidades
+ * interpoladas para renderizacao sem alocacoes no loop.
+ */
+public final class ClientWorldState {
+
+    private final List<VisualEntity> entities = new ArrayList<>();
+    private final Map<UUID, VisualEntity> entitiesById = new HashMap<>();
+
+    private String localPlayerName = "Player";
+    private UUID localPlayerId;
+    private long lastServerTick = 0L;
+    private Packet.ChatMessage lastChatMessage;
+
+    public void setLocalPlayerName(String localPlayerName) {
+        if (localPlayerName != null && !localPlayerName.isBlank()) {
+            this.localPlayerName = localPlayerName;
+        }
+    }
+
+    public void applyPacket(Packet packet) {
+        if (packet == null) {
+            return;
+        }
+        switch (packet) {
+            case Packet.LoginSuccess login -> handleLoginSuccess(login);
+            case Packet.EntitySpawn spawn -> handleEntitySpawn(spawn);
+            case Packet.EntityPosition pos -> handleEntityPosition(pos);
+            case Packet.EntityDespawn despawn -> handleEntityDespawn(despawn);
+            case Packet.ChatMessage chat -> this.lastChatMessage = chat;
+            case Packet.Handshake ignored -> {
+            }
+            case Packet.MoveRequest ignored -> {
+            }
+        }
+    }
+
+    private void handleLoginSuccess(Packet.LoginSuccess login) {
+        this.localPlayerId = login.playerEntityId();
+        this.lastServerTick = login.serverTick();
+
+        VisualEntity existing = entitiesById.get(localPlayerId);
+        if (existing != null) {
+            existing.snapTo(login.spawnX(), login.spawnY(), login.spawnZ(), login.spawnYaw());
+            return;
+        }
+
+        VisualEntity local = new VisualEntity(
+                localPlayerId,
+                EntityType.PLAYER,
+                localPlayerName,
+                EntityState.ACTIVE,
+                true,
+                login.spawnX(),
+                login.spawnY(),
+                login.spawnZ(),
+                login.spawnYaw()
+        );
+        entities.add(local);
+        entitiesById.put(localPlayerId, local);
+    }
+
+    private void handleEntitySpawn(Packet.EntitySpawn spawn) {
+        VisualEntity existing = entitiesById.get(spawn.entityId());
+        if (existing != null) {
+            existing.updateMetadata(spawn.name(), spawn.state());
+            existing.snapTo(spawn.x(), spawn.y(), spawn.z(), spawn.yaw());
+            return;
+        }
+
+        boolean isLocal = spawn.entityId().equals(localPlayerId);
+        VisualEntity entity = new VisualEntity(
+                spawn.entityId(),
+                spawn.entityType(),
+                spawn.name(),
+                spawn.state(),
+                isLocal,
+                spawn.x(),
+                spawn.y(),
+                spawn.z(),
+                spawn.yaw()
+        );
+        entities.add(entity);
+        entitiesById.put(spawn.entityId(), entity);
+    }
+
+    private void handleEntityPosition(Packet.EntityPosition pos) {
+        VisualEntity entity = entitiesById.get(pos.entityId());
+        if (entity != null) {
+            entity.applyAuthoritativeTarget(pos.x(), pos.y(), pos.z(), pos.yaw());
+        }
+    }
+
+    private void handleEntityDespawn(Packet.EntityDespawn despawn) {
+        VisualEntity removed = entitiesById.remove(despawn.entityId());
+        if (removed != null) {
+            entities.remove(removed);
+        }
+        if (despawn.entityId().equals(localPlayerId)) {
+            localPlayerId = null;
+        }
+    }
+
+    public void update(float deltaTime) {
+        for (int i = 0; i < entities.size(); i++) {
+            entities.get(i).interpolate(deltaTime);
+        }
+    }
+
+    public VisualEntity localPlayer() {
+        return localPlayerId != null ? entitiesById.get(localPlayerId) : null;
+    }
+
+    public VisualEntity findEntity(UUID entityId) {
+        return entitiesById.get(entityId);
+    }
+
+    public int entityCount() {
+        return entities.size();
+    }
+
+    public VisualEntity entityAt(int index) {
+        return entities.get(index);
+    }
+
+    public UUID localPlayerId() {
+        return localPlayerId;
+    }
+
+    public long lastServerTick() {
+        return lastServerTick;
+    }
+
+    public Packet.ChatMessage lastChatMessage() {
+        return lastChatMessage;
+    }
+
+    public void clear() {
+        entities.clear();
+        entitiesById.clear();
+        localPlayerId = null;
+        lastServerTick = 0L;
+        lastChatMessage = null;
+    }
+}
