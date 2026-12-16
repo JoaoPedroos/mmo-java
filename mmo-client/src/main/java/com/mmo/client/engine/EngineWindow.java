@@ -1,0 +1,144 @@
+package com.mmo.client.engine;
+
+import com.mmo.client.engine.camera.OrbitalCamera;
+import org.lwjgl.glfw.GLFWErrorCallback;
+import org.lwjgl.opengl.GL;
+
+import static org.lwjgl.glfw.GLFW.*;
+import static org.lwjgl.opengl.GL33.*;
+import static org.lwjgl.system.MemoryUtil.NULL;
+
+public final class EngineWindow implements AutoCloseable {
+
+    private static final float MOUSE_SENSITIVITY = 0.006f;
+    private static final float ZOOM_SPEED = 1.2f;
+
+    private final long handle;
+    private final GLFWErrorCallback errorCallback;
+
+    private int width;
+    private int height;
+    private boolean rightMousePressed;
+    private double lastMouseX;
+    private double lastMouseY;
+    private boolean firstMouseSample = true;
+
+    public EngineWindow(int width, int height, String title, OrbitalCamera camera) {
+        this.width = width;
+        this.height = height;
+
+        this.errorCallback = GLFWErrorCallback.createPrint(System.err);
+        errorCallback.set();
+
+        if (!glfwInit()) {
+            throw new IllegalStateException("Falha ao inicializar GLFW.");
+        }
+
+        glfwDefaultWindowHints();
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+        glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+        glfwWindowHint(GLFW_SAMPLES, 4);
+
+        this.handle = glfwCreateWindow(width, height, title, NULL, NULL);
+        if (handle == NULL) {
+            glfwTerminate();
+            throw new IllegalStateException("Falha ao criar janela OpenGL 3.3.");
+        }
+
+        setupCallbacks(camera);
+
+        glfwMakeContextCurrent(handle);
+        glfwSwapInterval(1); // V-Sync ligado
+        GL.createCapabilities();
+
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_MULTISAMPLE);
+        glClearColor(0.08f, 0.10f, 0.14f, 1.0f);
+        glViewport(0, 0, width, height);
+        camera.updateProjectionMatrix((float) width / Math.max(1, height));
+
+        glfwShowWindow(handle);
+    }
+
+    private void setupCallbacks(OrbitalCamera camera) {
+        glfwSetFramebufferSizeCallback(handle, (win, w, h) -> {
+            if (w > 0 && h > 0) {
+                this.width = w;
+                this.height = h;
+                glViewport(0, 0, w, h);
+                camera.updateProjectionMatrix((float) w / h);
+            }
+        });
+
+        glfwSetKeyCallback(handle, (win, key, scancode, action, mods) -> {
+            if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
+                glfwSetWindowShouldClose(win, true);
+            }
+        });
+
+        glfwSetMouseButtonCallback(handle, (win, button, action, mods) -> {
+            if (button == GLFW_MOUSE_BUTTON_RIGHT) {
+                rightMousePressed = (action == GLFW_PRESS);
+                firstMouseSample = true;
+            }
+        });
+
+        glfwSetCursorPosCallback(handle, (win, xpos, ypos) -> {
+            if (!rightMousePressed) {
+                return;
+            }
+            if (firstMouseSample) {
+                lastMouseX = xpos;
+                lastMouseY = ypos;
+                firstMouseSample = false;
+                return;
+            }
+            double dx = xpos - lastMouseX;
+            double dy = ypos - lastMouseY;
+            lastMouseX = xpos;
+            lastMouseY = ypos;
+
+            camera.rotate((float) (-dx * MOUSE_SENSITIVITY), (float) (dy * MOUSE_SENSITIVITY));
+        });
+
+        glfwSetScrollCallback(handle, (win, xOffset, yOffset) ->
+                camera.zoom((float) (-yOffset * ZOOM_SPEED))
+        );
+    }
+
+    public boolean shouldClose() {
+        return glfwWindowShouldClose(handle);
+    }
+
+    public boolean isKeyPressed(int glfwKey) {
+        return glfwGetKey(handle, glfwKey) == GLFW_PRESS;
+    }
+
+    public void beginFrame() {
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
+
+    public void endFrame() {
+        glfwSwapBuffers(handle);
+        glfwPollEvents();
+    }
+
+    public int getWidth() {
+        return width;
+    }
+
+    public int getHeight() {
+        return height;
+    }
+
+    @Override
+    public void close() {
+        glfwDestroyWindow(handle);
+        glfwTerminate();
+        errorCallback.free();
+    }
+}

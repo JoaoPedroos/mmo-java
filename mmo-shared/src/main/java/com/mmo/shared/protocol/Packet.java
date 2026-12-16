@@ -1,12 +1,19 @@
 package com.mmo.shared.protocol;
 
+import com.mmo.shared.model.EntityState;
+import com.mmo.shared.model.EntityType;
+
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 public sealed interface Packet permits
         Packet.Handshake,
         Packet.MoveRequest,
         Packet.EntityPosition,
-        Packet.ChatMessage {
+        Packet.ChatMessage,
+        Packet.LoginSuccess,
+        Packet.EntitySpawn,
+        Packet.EntityDespawn {
 
     int MAX_NAME_BYTES = 32;
     int MAX_MESSAGE_BYTES = 256;
@@ -40,11 +47,9 @@ public sealed interface Packet permits
         }
     }
 
-    record EntityPosition(long entityId, float x, float y, float z, float yaw) implements Packet {
+    record EntityPosition(UUID entityId, float x, float y, float z, float yaw) implements Packet {
         public EntityPosition {
-            if (entityId <= 0) {
-                throw new ProtocolException("entityId deve ser positivo: " + entityId);
-            }
+            validateNotNull("entityId", entityId);
             validateFinite("x", x);
             validateFinite("y", y);
             validateFinite("z", z);
@@ -66,6 +71,59 @@ public sealed interface Packet permits
         @Override
         public PacketType type() {
             return PacketType.CHAT_MESSAGE;
+        }
+    }
+
+    record LoginSuccess(UUID playerEntityId, float spawnX, float spawnY, float spawnZ, float spawnYaw, long serverTick) implements Packet {
+        public LoginSuccess {
+            validateNotNull("playerEntityId", playerEntityId);
+            validateFinite("spawnX", spawnX);
+            validateFinite("spawnY", spawnY);
+            validateFinite("spawnZ", spawnZ);
+            validateFinite("spawnYaw", spawnYaw);
+            if (serverTick < 0) {
+                throw new ProtocolException("serverTick deve ser nao-negativo: " + serverTick);
+            }
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.LOGIN_SUCCESS;
+        }
+    }
+
+    record EntitySpawn(UUID entityId, EntityType entityType, String name, float x, float y, float z, float yaw, EntityState state) implements Packet {
+        public EntitySpawn {
+            validateNotNull("entityId", entityId);
+            validateNotNull("entityType", entityType);
+            validateText("name", name, MAX_NAME_BYTES);
+            validateFinite("x", x);
+            validateFinite("y", y);
+            validateFinite("z", z);
+            validateFinite("yaw", yaw);
+            validateNotNull("state", state);
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.ENTITY_SPAWN;
+        }
+    }
+
+    record EntityDespawn(UUID entityId) implements Packet {
+        public EntityDespawn {
+            validateNotNull("entityId", entityId);
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.ENTITY_DESPAWN;
+        }
+    }
+
+    private static void validateNotNull(String field, Object value) {
+        if (value == null) {
+            throw new ProtocolException("Campo " + field + " nao pode ser nulo.");
         }
     }
 

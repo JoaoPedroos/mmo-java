@@ -1,7 +1,11 @@
 package com.mmo.shared.protocol;
 
+import com.mmo.shared.model.EntityState;
+import com.mmo.shared.model.EntityType;
+
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 /**
  * Formato binario do frame na rede (Big-Endian):
@@ -38,9 +42,9 @@ public final class PacketCodec {
                 yield buf.array();
             }
             case Packet.EntityPosition p -> {
-                int bodySize = 1 + Long.BYTES + (Float.BYTES * 4);
+                int bodySize = 1 + (Long.BYTES * 2) + (Float.BYTES * 4);
                 ByteBuffer buf = allocateFrame(bodySize, p.type());
-                buf.putLong(p.entityId());
+                writeUuid(buf, p.entityId());
                 buf.putFloat(p.x());
                 buf.putFloat(p.y());
                 buf.putFloat(p.z());
@@ -54,6 +58,37 @@ public final class PacketCodec {
                 ByteBuffer buf = allocateFrame(bodySize, p.type());
                 writeBytesWithLength(buf, senderBytes);
                 writeBytesWithLength(buf, msgBytes);
+                yield buf.array();
+            }
+            case Packet.LoginSuccess p -> {
+                int bodySize = 1 + (Long.BYTES * 2) + (Float.BYTES * 4) + Long.BYTES;
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                writeUuid(buf, p.playerEntityId());
+                buf.putFloat(p.spawnX());
+                buf.putFloat(p.spawnY());
+                buf.putFloat(p.spawnZ());
+                buf.putFloat(p.spawnYaw());
+                buf.putLong(p.serverTick());
+                yield buf.array();
+            }
+            case Packet.EntitySpawn p -> {
+                byte[] nameBytes = p.name().getBytes(StandardCharsets.UTF_8);
+                int bodySize = 1 + (Long.BYTES * 2) + 1 + Short.BYTES + nameBytes.length + (Float.BYTES * 4) + 1;
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                writeUuid(buf, p.entityId());
+                buf.put(p.entityType().id());
+                writeBytesWithLength(buf, nameBytes);
+                buf.putFloat(p.x());
+                buf.putFloat(p.y());
+                buf.putFloat(p.z());
+                buf.putFloat(p.yaw());
+                buf.put(p.state().id());
+                yield buf.array();
+            }
+            case Packet.EntityDespawn p -> {
+                int bodySize = 1 + (Long.BYTES * 2);
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                writeUuid(buf, p.entityId());
                 yield buf.array();
             }
         };
@@ -90,15 +125,45 @@ public final class PacketCodec {
                 yield new Packet.MoveRequest(buf.getFloat(), buf.getFloat(), buf.getFloat());
             }
             case ENTITY_POSITION -> {
-                requireRemaining(buf, Long.BYTES + (Float.BYTES * 4));
+                UUID entityId = readUuid(buf);
+                requireRemaining(buf, Float.BYTES * 4);
                 yield new Packet.EntityPosition(
-                        buf.getLong(), buf.getFloat(), buf.getFloat(), buf.getFloat(), buf.getFloat()
+                        entityId, buf.getFloat(), buf.getFloat(), buf.getFloat(), buf.getFloat()
                 );
             }
             case CHAT_MESSAGE -> {
                 String sender = readString(buf, Packet.MAX_NAME_BYTES);
                 String message = readString(buf, Packet.MAX_MESSAGE_BYTES);
                 yield new Packet.ChatMessage(sender, message);
+            }
+            case LOGIN_SUCCESS -> {
+                UUID playerId = readUuid(buf);
+                requireRemaining(buf, (Float.BYTES * 4) + Long.BYTES);
+                yield new Packet.LoginSuccess(
+                        playerId,
+                        buf.getFloat(),
+                        buf.getFloat(),
+                        buf.getFloat(),
+                        buf.getFloat(),
+                        buf.getLong()
+                );
+            }
+            case ENTITY_SPAWN -> {
+                UUID entityId = readUuid(buf);
+                requireRemaining(buf, 1);
+                EntityType entityType = EntityType.fromId(buf.get());
+                String name = readString(buf, Packet.MAX_NAME_BYTES);
+                requireRemaining(buf, (Float.BYTES * 4) + 1);
+                float x = buf.getFloat();
+                float y = buf.getFloat();
+                float z = buf.getFloat();
+                float yaw = buf.getFloat();
+                EntityState state = EntityState.fromId(buf.get());
+                yield new Packet.EntitySpawn(entityId, entityType, name, x, y, z, yaw, state);
+            }
+            case ENTITY_DESPAWN -> {
+                UUID entityId = readUuid(buf);
+                yield new Packet.EntityDespawn(entityId);
             }
         };
 
@@ -134,6 +199,19 @@ public final class PacketCodec {
         byte[] bytes = new byte[len];
         buf.get(bytes);
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private static void writeUuid(ByteBuffer buf, UUID uuid) {
+        if (uuid == null) {
+            throw new ProtocolException("UUID nao pode ser nulo.");
+        }
+        buf.putLong(uuid.getMostSignificantBits());
+        buf.putLong(uuid.getLeastSignificantBits());
+    }
+
+    private static UUID readUuid(ByteBuffer buf) {
+        requireRemaining(buf, Long.BYTES * 2);
+        return new UUID(buf.getLong(), buf.getLong());
     }
 
     private static void requireRemaining(ByteBuffer buf, int needed) {

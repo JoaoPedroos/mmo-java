@@ -1,0 +1,47 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenCentral()
+}
+
+def lwjglVersion = '3.3.4'
+def jomlVersion = '1.10.7'
+
+def osName = System.getProperty('os.name').toLowerCase()
+def arch = System.getProperty('os.arch').toLowerCase()
+def lwjglNatives = osName.contains('win')
+        ? (arch.contains('aarch64') ? 'natives-windows-arm64' : 'natives-windows')
+        : osName.contains('mac')
+            ? (arch.contains('aarch64') ? 'natives-macos-arm64' : 'natives-macos')
+            : (arch.contains('aarch64') ? 'natives-linux-arm64' : 'natives-linux')
+
+dependencies {
+    implementation project(':mmo-shared')
+
+    implementation platform("org.lwjgl:lwjgl-bom:$lwjglVersion")
+    implementation 'org.lwjgl:lwjgl'
+    implementation 'org.lwjgl:lwjgl-glfw'
+    implementation 'org.lwjgl:lwjgl-opengl'
+    runtimeOnly "org.lwjgl:lwjgl::$lwjglNatives"
+    runtimeOnly "org.lwjgl:lwjgl-glfw::$lwjglNatives"
+    runtimeOnly "org.lwjgl:lwjgl-opengl::$lwjglNatives"
+
+    implementation "org.joml:joml:$jomlVersion"
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+application {
+    mainClass = 'com.mmo.client.MmoClientMain'
+    if (osName.contains('mac')) {
+        applicationDefaultJvmArgs = ['-XstartOnFirstThread']
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
