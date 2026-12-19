@@ -22,6 +22,7 @@ public final class EngineWindow implements AutoCloseable {
     private double lastMouseX;
     private double lastMouseY;
     private boolean firstMouseSample = true;
+    private boolean autoCombatTogglePending = false;
 
     public EngineWindow(int width, int height, String title, OrbitalCamera camera) {
         this.width = width;
@@ -71,6 +72,14 @@ public final class EngineWindow implements AutoCloseable {
         }
     }
 
+    public boolean consumeAutoCombatToggle() {
+        if (autoCombatTogglePending) {
+            autoCombatTogglePending = false;
+            return true;
+        }
+        return false;
+    }
+
     private void setupCallbacks(OrbitalCamera camera) {
         glfwSetFramebufferSizeCallback(handle, (win, w, h) -> {
             if (w > 0 && h > 0) {
@@ -87,6 +96,8 @@ public final class EngineWindow implements AutoCloseable {
             } else if (key == GLFW_KEY_V && action == GLFW_PRESS) {
                 OrbitalCamera.Mode activeMode = camera.toggleMode();
                 System.out.println("[mmo-client] Camera alternada para: " + activeMode);
+            } else if (key == GLFW_KEY_B && action == GLFW_PRESS) {
+                autoCombatTogglePending = true;
             }
         });
 

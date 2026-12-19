@@ -5,7 +5,10 @@ import com.mmo.client.engine.camera.OrbitalCamera;
 import com.mmo.client.engine.graphics.Mesh;
 import com.mmo.client.engine.graphics.ShaderProgram;
 import com.mmo.client.engine.graphics.StylizedModels;
+import com.mmo.client.hud.HudRenderer;
+import com.mmo.client.hud.HudState;
 import com.mmo.client.net.MmoTcpClient;
+import com.mmo.client.world.AutoCombatController;
 import com.mmo.client.world.ClientWorldState;
 import com.mmo.client.world.VisualEntity;
 import com.mmo.shared.model.EntityType;
@@ -41,15 +44,18 @@ public final class MmoClientMain {
         OrbitalCamera camera = new OrbitalCamera();
         ClientWorldState worldState = new ClientWorldState();
         worldState.setLocalPlayerName(playerName);
+        HudState hudState = new HudState();
+        AutoCombatController autoCombat = new AutoCombatController();
 
-        MmoTcpClient tcpClient = tryConnect(host, port, playerName);
+        MmoTcpClient tcpClient = tryConnect(host, port, playerName, hudState);
 
         String baseTitle = tcpClient != null
                 ? playerName + " @ " + host + ":" + port
-                : "MMO Engine 3D - Sprint 6 (Preview Offline)";
+                : "MMO Engine 3D - Sprint 7 (Preview Offline)";
 
-        try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode(), null), camera);
+        try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode(), null, false), camera);
              ShaderProgram shader = ShaderProgram.createStylizedToonShader();
+             HudRenderer hudRenderer = new HudRenderer();
              Mesh terrainMesh = new Mesh(StylizedModels.createStarterTerrain(20, 2.0f));
              Mesh localHeroMesh = new Mesh(StylizedModels.createHeroMesh(true));
              Mesh remoteHeroMesh = new Mesh(StylizedModels.createHeroMesh(false));
@@ -84,6 +90,7 @@ public final class MmoClientMain {
 
             OrbitalCamera.Mode lastDisplayedMode = camera.getMode();
             Packet.PlayerProgression lastDisplayedProgression = null;
+            boolean lastDisplayedAuto = false;
             float inputSendTimer = 0.0f;
             float attackSendTimer = ATTACK_INPUT_INTERVAL;
             float interactSendTimer = INTERACT_INPUT_INTERVAL;
@@ -91,8 +98,8 @@ public final class MmoClientMain {
             double lastTime = glfwGetTime();
 
             System.out.println(
-                    "[mmo-client] Controles: WASD mover | ESPACO/1 Ataque | 2..6 Skills despertadas"
-                            + " | E Minerar Aco Sombrio / Refinar no Ferreiro | Botao Direito camera | V alternar Camera"
+                    "[mmo-client] Controles: WASD mover | ESPACO/1..6 skills | E minerar/refinar"
+                            + " | B auto-combate | Botao Direito camera | V alternar camera"
             );
 
             while (!window.shouldClose()) {
@@ -100,29 +107,56 @@ public final class MmoClientMain {
                 float deltaTime = (float) Math.min(now - lastTime, 0.1);
                 lastTime = now;
 
+                if (window.consumeAutoCombatToggle()) {
+                    boolean active = autoCombat.toggle();
+                    String msg = active
+                            ? "[AUTO] Combate Automatico ATIVADO! (WASD cancela)"
+                            : "[AUTO] Combate Automatico DESATIVADO.";
+                    hudState.pushLog(HudState.LogKind.SYSTEM, msg);
+                    System.out.println(msg);
+                }
+
+                hudState.update(deltaTime);
+
                 if (tcpClient != null) {
-                    drainNetworkPackets(tcpClient, worldState);
+                    drainNetworkPackets(tcpClient, worldState, hudState);
                     if (!tcpClient.isConnected() && !disconnectLogged) {
+                        autoCombat.disable();
+                        hudState.pushLog(HudState.LogKind.SYSTEM, "Desconectado do servidor.");
                         System.err.println("[mmo-client] Desconectado do servidor.");
                         disconnectLogged = true;
                     }
 
+                    // Movimento manual (WASD) desativa Auto-Combate imediatamente
+                    if (autoCombat.isEnabled() && isAnyMoveKeyPressed(window)) {
+                        autoCombat.disable();
+                        hudState.pushLog(HudState.LogKind.SYSTEM, "[AUTO] Controle manual retomado.");
+                    }
+
                     inputSendTimer += deltaTime;
                     if (tcpClient.isConnected() && inputSendTimer >= INPUT_SEND_INTERVAL) {
-                        if (sendMoveIntentIfPressed(window, camera, worldState, tcpClient, forward, right, moveDir)) {
-                            inputSendTimer = 0.0f;
-                        } else {
-                            inputSendTimer = INPUT_SEND_INTERVAL;
+                        boolean sentMove = sendMoveIntentIfPressed(window, camera, worldState, tcpClient, forward, right, moveDir);
+                        if (!sentMove && autoCombat.isEnabled()) {
+                            Packet.MoveRequest autoMove = autoCombat.computeMoveRequest(worldState);
+                            if (autoMove != null) {
+                                tcpClient.send(autoMove);
+                                sentMove = true;
+                            }
                         }
+                        inputSendTimer = sentMove ? 0.0f : INPUT_SEND_INTERVAL;
                     }
 
                     attackSendTimer += deltaTime;
                     if (tcpClient.isConnected() && attackSendTimer >= ATTACK_INPUT_INTERVAL) {
-                        if (sendAttackIntentIfPressed(window, worldState, tcpClient)) {
-                            attackSendTimer = 0.0f;
-                        } else {
-                            attackSendTimer = ATTACK_INPUT_INTERVAL;
+                        boolean sentAttack = sendAttackIntentIfPressed(window, worldState, tcpClient);
+                        if (!sentAttack && autoCombat.isEnabled()) {
+                            Packet.AttackRequest autoAttack = autoCombat.computeAttackRequest(worldState, hudState);
+                            if (autoAttack != null) {
+                                tcpClient.send(autoAttack);
+                                sentAttack = true;
+                            }
                         }
+                        attackSendTimer = sentAttack ? 0.0f : ATTACK_INPUT_INTERVAL;
                     }
 
                     interactSendTimer += deltaTime;
@@ -153,10 +187,14 @@ public final class MmoClientMain {
 
                 OrbitalCamera.Mode activeMode = camera.getMode();
                 Packet.PlayerProgression currentProg = worldState.progression();
-                if (activeMode != lastDisplayedMode || !Objects.equals(currentProg, lastDisplayedProgression)) {
-                    window.setTitle(formatWindowTitle(baseTitle, activeMode, currentProg));
+                boolean currentAuto = autoCombat.isEnabled();
+                if (activeMode != lastDisplayedMode
+                        || currentAuto != lastDisplayedAuto
+                        || !Objects.equals(currentProg, lastDisplayedProgression)) {
+                    window.setTitle(formatWindowTitle(baseTitle, activeMode, currentProg, currentAuto));
                     lastDisplayedMode = activeMode;
                     lastDisplayedProgression = currentProg;
+                    lastDisplayedAuto = currentAuto;
                 }
 
                 camera.update(deltaTime);
@@ -263,6 +301,19 @@ public final class MmoClientMain {
                 }
 
                 shader.unbind();
+
+                // 4. HUD 2D em tela (HP, Aco Sombrio, Hotbar 1..6, Auto-Combate [B], Log & Banner)
+                hudRenderer.render(
+                        window.getWidth(),
+                        window.getHeight(),
+                        playerName,
+                        tcpClient != null && tcpClient.isConnected(),
+                        worldState,
+                        hudState,
+                        autoCombat,
+                        activeMode
+                );
+
                 window.endFrame();
             }
         } finally {
@@ -272,27 +323,34 @@ public final class MmoClientMain {
         }
     }
 
-    private static String formatWindowTitle(String baseTitle, OrbitalCamera.Mode mode, Packet.PlayerProgression prog) {
+    private static String formatWindowTitle(
+            String baseTitle,
+            OrbitalCamera.Mode mode,
+            Packet.PlayerProgression prog,
+            boolean autoCombatOn
+    ) {
         String camLabel = (mode == OrbitalCamera.Mode.TOP_DOWN_ARCADE) ? "Top-Down [V]" : "Livre 3D [V]";
+        String autoLabel = autoCombatOn ? "AUTO:ON [B]" : "AUTO:OFF [B]";
         if (prog == null) {
-            return baseTitle + " | " + camLabel;
+            return baseTitle + " | " + autoLabel + " | " + camLabel;
         }
         return baseTitle
-                + " | Comb.Nv." + prog.combatLevel()
-                + " | Arma +" + prog.weaponRefineLevel() + " (" + prog.totalAttackDamage() + " Dano)"
+                + " | Nv." + prog.combatLevel()
+                + " | Arma +" + prog.weaponRefineLevel()
                 + " | Aco:" + prog.oreBalance()
-                + " | Min.Nv." + prog.miningLevel()
-                + " | Skills:" + prog.unlockedSkillIds().size()
+                + " | " + autoLabel
                 + " | " + camLabel;
     }
 
-    private static MmoTcpClient tryConnect(String host, int port, String playerName) {
+    private static MmoTcpClient tryConnect(String host, int port, String playerName, HudState hudState) {
         try {
             MmoTcpClient client = MmoTcpClient.connect(host, port);
             client.send(new Packet.Handshake(MmoTcpClient.PROTOCOL_VERSION, playerName));
+            hudState.pushLog(HudState.LogKind.SYSTEM, "Conectado a " + host + ":" + port + " como " + playerName);
             System.out.println("[mmo-client] Conectado a " + host + ":" + port + " como " + playerName);
             return client;
         } catch (IOException e) {
+            hudState.pushLog(HudState.LogKind.SYSTEM, "Modo offline. Inicie :mmo-server:run para multiplayer.");
             System.err.println(
                     "[mmo-client] Nao foi possivel conectar em " + host + ":" + port
                             + " (" + e.getMessage() + "). Iniciando em preview visual offline."
@@ -302,15 +360,18 @@ public final class MmoClientMain {
         }
     }
 
-    private static void drainNetworkPackets(MmoTcpClient tcpClient, ClientWorldState worldState) {
+    private static void drainNetworkPackets(MmoTcpClient tcpClient, ClientWorldState worldState, HudState hudState) {
         Packet packet;
         while ((packet = tcpClient.pollPacket()) != null) {
             worldState.applyPacket(packet);
             switch (packet) {
-                case Packet.LoginSuccess login -> System.out.println(
-                        "[mmo-client] Login confirmado: entityId=" + login.playerEntityId()
-                                + " tick=" + login.serverTick()
-                );
+                case Packet.LoginSuccess login -> {
+                    hudState.pushLog(HudState.LogKind.SYSTEM, "Bem-vindo! Aperte B para Auto-Combate ou E para minerar.");
+                    System.out.println(
+                            "[mmo-client] Login confirmado: entityId=" + login.playerEntityId()
+                                    + " tick=" + login.serverTick()
+                    );
+                }
                 case Packet.EntitySpawn spawn -> System.out.println(
                         "[mmo-client] Spawn " + spawn.entityType() + " '" + spawn.name()
                                 + "' em (" + spawn.x() + ", " + spawn.y() + ", " + spawn.z() + ")"
@@ -319,23 +380,32 @@ public final class MmoClientMain {
                         "[mmo-client] Despawn entityId=" + despawn.entityId()
                 );
                 case Packet.CombatHit hit -> {
+                    if (hit.attackerEntityId().equals(worldState.localPlayerId())) {
+                        hudState.triggerSkillCooldown(hit.skillId());
+                    }
                     VisualEntity atk = worldState.findEntity(hit.attackerEntityId());
                     VisualEntity tgt = worldState.findEntity(hit.targetEntityId());
-                    String atkName = atk != null ? atk.name() : hit.attackerEntityId().toString();
-                    String tgtName = tgt != null ? tgt.name() : hit.targetEntityId().toString();
-                    System.out.println(
-                            "[COMBATE] " + atkName + " -> " + tgtName
-                                    + " [skill=" + hit.skillId() + "] (-" + hit.damage()
-                                    + " HP | resta " + hit.targetRemainingHp() + " HP)"
-                    );
+                    String atkName = atk != null ? atk.name() : "Entidade";
+                    String tgtName = tgt != null ? tgt.name() : "Alvo";
+                    String line = atkName + " -> " + tgtName + " -" + hit.damage() + " HP (" + hit.targetRemainingHp() + ")";
+                    hudState.pushLog(HudState.LogKind.COMBAT, line);
+                    System.out.println("[COMBATE] " + line);
                 }
-                case Packet.ChatMessage chat -> System.out.println(
-                        "[" + chat.sender() + "] " + chat.message()
-                );
+                case Packet.ChatMessage chat -> {
+                    hudState.recordServerMessage(chat.sender(), chat.message());
+                    System.out.println("[" + chat.sender() + "] " + chat.message());
+                }
                 default -> {
                 }
             }
         }
+    }
+
+    private static boolean isAnyMoveKeyPressed(EngineWindow window) {
+        return window.isKeyPressed(GLFW_KEY_W)
+                || window.isKeyPressed(GLFW_KEY_S)
+                || window.isKeyPressed(GLFW_KEY_A)
+                || window.isKeyPressed(GLFW_KEY_D);
     }
 
     private static boolean sendAttackIntentIfPressed(

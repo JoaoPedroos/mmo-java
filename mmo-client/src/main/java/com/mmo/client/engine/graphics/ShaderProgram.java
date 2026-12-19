@@ -151,6 +151,37 @@ public final class ShaderProgram implements AutoCloseable {
         return new ShaderProgram(vertex, fragment);
     }
 
+    /**
+     * Shader 2D ortografico com suporte a alpha blending para a HUD na tela.
+     */
+    public static ShaderProgram createHud2DShader() {
+        String vertex = """
+                #version 330 core
+                layout (location = 0) in vec2 aPos;
+                layout (location = 1) in vec4 aColor;
+
+                uniform mat4 uProjection;
+                out vec4 vColor;
+
+                void main() {
+                    vColor = aColor;
+                    gl_Position = uProjection * vec4(aPos, 0.0, 1.0);
+                }
+                """;
+
+        String fragment = """
+                #version 330 core
+                in vec4 vColor;
+                out vec4 FragColor;
+
+                void main() {
+                    FragColor = vColor;
+                }
+                """;
+
+        return new ShaderProgram(vertex, fragment);
+    }
+
     public void bind() {
         glUseProgram(programId);
     }
