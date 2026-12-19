@@ -57,11 +57,18 @@ public final class EngineWindow implements AutoCloseable {
 
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_MULTISAMPLE);
-        glClearColor(0.08f, 0.10f, 0.14f, 1.0f);
+        // Ceu azul-crepuscular limpo estilo fantasia estilizada (Avatara/Arcade)
+        glClearColor(0.46f, 0.67f, 0.87f, 1.0f);
         glViewport(0, 0, width, height);
         camera.updateProjectionMatrix((float) width / Math.max(1, height));
 
         glfwShowWindow(handle);
+    }
+
+    public void setTitle(String title) {
+        if (title != null) {
+            glfwSetWindowTitle(handle, title);
+        }
     }
 
     private void setupCallbacks(OrbitalCamera camera) {
@@ -77,6 +84,9 @@ public final class EngineWindow implements AutoCloseable {
         glfwSetKeyCallback(handle, (win, key, scancode, action, mods) -> {
             if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
                 glfwSetWindowShouldClose(win, true);
+            } else if (key == GLFW_KEY_V && action == GLFW_PRESS) {
+                OrbitalCamera.Mode activeMode = camera.toggleMode();
+                System.out.println("[mmo-client] Camera alternada para: " + activeMode);
             }
         });
 

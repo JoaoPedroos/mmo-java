@@ -35,6 +35,9 @@ public final class VisualEntity {
     private float targetZ;
     private float targetYaw;
 
+    private float walkPhase;
+    private float walkBlend;
+
     public VisualEntity(
             UUID entityId,
             EntityType entityType,
@@ -71,6 +74,7 @@ public final class VisualEntity {
         this.targetY = y;
         this.targetZ = z;
         this.targetYaw = yaw;
+        this.walkBlend = 0.0f;
     }
 
     public void applyAuthoritativeTarget(float x, float y, float z, float yaw) {
@@ -98,6 +102,9 @@ public final class VisualEntity {
             return;
         }
 
+        float prevX = renderX;
+        float prevZ = renderZ;
+
         float alpha = 1.0f - (float) Math.exp(-INTERPOLATION_RATE * deltaTime);
         if (alpha > 1.0f) {
             alpha = 1.0f;
@@ -124,6 +131,30 @@ public final class VisualEntity {
         } else {
             renderYaw = normalizeAngle(renderYaw + (yawDiff * alpha));
         }
+
+        // Animacao puramente visual (arcade bobbing) baseada na velocidade interpolada
+        float movedHoriz = (float) Math.hypot(renderX - prevX, renderZ - prevZ);
+        float speed = movedHoriz / deltaTime;
+        float targetBlend = Math.min(1.0f, speed / 2.0f);
+        walkBlend += (targetBlend - walkBlend) * Math.min(1.0f, deltaTime * 12.0f);
+        if (walkBlend > 0.02f) {
+            walkPhase = (walkPhase + (deltaTime * 11.0f)) % TWO_PI;
+        } else {
+            walkBlend = 0.0f;
+            walkPhase = 0.0f;
+        }
+    }
+
+    public float walkBobY() {
+        return Math.abs((float) Math.sin(walkPhase)) * 0.11f * walkBlend;
+    }
+
+    public float walkTiltZ() {
+        return (float) Math.sin(walkPhase) * 0.07f * walkBlend;
+    }
+
+    public float walkBlend() {
+        return walkBlend;
     }
 
     private static float wrapAngleDiff(float diff) {

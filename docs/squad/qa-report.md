@@ -4,32 +4,28 @@ Dono exclusivo de alteracao: `mmo-qa-security`.
 
 ## Status Atual do Build
 - **Ultimo comando executado:** `gradle test --rerun-tasks` (Linux VM, equivalente ao `.\gradlew.bat test` no Windows) — **BUILD SUCCESSFUL**
-- **Cobertura de testes automatizados:** **69/69 testes passando** (0 falhas, 0 erros, 0 ignorados):
+- **Cobertura de testes automatizados:** **74/74 testes passando** (0 falhas, 0 erros, 0 ignorados):
   - `mmo-shared`: 34 testes (`EntityModelTest`: 4, `PacketCodecTest`: 30)
   - `mmo-server`: 20 testes (`WorldConfigLoaderTest`: 1, `GameWorldTest`: 6, `MmoNettyServerTest`: 1, `ServerSecurityAdversarialTest`: 12)
-  - `mmo-client`: 15 testes (`CameraAndMeshTest`: 5, `ClientWorldStateTest`: 4, `MmoTcpClientTest`: 2, `ClientSecurityAdversarialTest`: 4)
-- **Parecer da Sprint 3:** **APROVADA** (zero bugs criticos ou altos abertos)
+  - `mmo-client`: 20 testes (`CameraAndMeshTest`: 5, `StylizedVisualsTest`: 5, `ClientWorldStateTest`: 4, `MmoTcpClientTest`: 2, `ClientSecurityAdversarialTest`: 4)
+- **Parecer da Sprint 4:** **APROVADA** (zero bugs criticos ou altos abertos; camada visual 100% desacoplada da autoridade do servidor)
 
-## Matriz Adversarial Validada na Sprint 3
+## Matriz Validada na Sprint 4 (Visual Estilizado & Camera Dupla)
 
-| Vetor de Ataque / Invariante | Modulo | Evidencia Automatizada | Resultado |
+| Vetor / Invariante | Modulo | Evidencia Automatizada | Resultado |
 | :--- | :--- | :--- | :--- |
-| `Float.NaN`, `+Infinity`, `-Infinity` em construtores e frames crus | `mmo-shared`, `mmo-server`, `mmo-client` | `PacketCodecTest`, `ServerSecurityAdversarialTest`, `ClientSecurityAdversarialTest` | PASSOU |
-| `bodyLength` `0`, negativo, `> MAX_PACKET_SIZE`, opcode invalido, truncamento e bytes extras | `mmo-shared`, `mmo-server`, `mmo-client` | `PacketCodecTest`, `ServerSecurityAdversarialTest`, `MmoTcpClientTest`, `ClientSecurityAdversarialTest` | PASSOU |
-| `MOVE_REQUEST` / `CHAT_MESSAGE` antes de `HANDSHAKE` e `HANDSHAKE` duplicado | `mmo-server` | `ServerSecurityAdversarialTest` (`EmbeddedChannel`) | PASSOU |
-| Spoofing de pacotes `S -> C` (`LOGIN_SUCCESS`, `ENTITY_POSITION`, `ENTITY_SPAWN`, `ENTITY_DESPAWN`) | `mmo-server` | `ServerSecurityAdversarialTest` (`EmbeddedChannel`) | PASSOU |
-| Speedhack diagonal, burst flood (30 pacotes/tick por 20 ticks), fly hack (`Y`) e saida dos limites | `mmo-server` | `GameWorldTest`, `ServerSecurityAdversarialTest` | PASSOU |
-| Falsificacao de remetente no chat (`CHAT_MESSAGE`) | `mmo-server` | `MmoNettyServerTest`, `ServerSecurityAdversarialTest` | PASSOU |
-| Login, movimento, chat e aggro de mob com entidade `SEALED` ou `BANNED` | `mmo-server` | `GameWorldTest`, `ServerSecurityAdversarialTest` | PASSOU |
-| Rajada `Login` + `Disconnect` no mesmo tick (prevencao de entidade zumbi) | `mmo-server` | `ServerSecurityAdversarialTest` | PASSOU |
-| Spawn repetido para mesmo `UUID`, despawn repetido/desconhecido e `deltaTime` invalido | `mmo-client` | `ClientSecurityAdversarialTest` | PASSOU |
+| Alternancia suave `FREE_ORBITAL` <-> `TOP_DOWN_ARCADE`, bloqueio de rotacao no Top-Down e restauracao de angulos no retorno | `mmo-client` | `StylizedVisualsTest` | PASSOU |
+| Rejeicao de `NaN`/`Infinity`/valores negativos em `OrbitalCamera` | `mmo-client` | `StylizedVisualsTest` | PASSOU |
+| Integridade geometrica (posicoes, cores `[0,1]`, normais unitarias finitas e proporcao Heroi > Goblin) de todas as malhas estilizadas | `mmo-client` | `StylizedVisualsTest`, `CameraAndMeshTest` | PASSOU |
+| Animacao procedural de caminhada (`walkBobY`/`walkBlend`) cresce ao mover e decai a zero ao parar | `mmo-client` | `StylizedVisualsTest` | PASSOU |
+| Regressao completa Sprint 3 (anti-speedhack, anti-fly, `NaN`, spoofing `S->C`, `SEALED`/`BANNED`, TCP Netty) | `mmo-shared`, `mmo-server`, `mmo-client` | 69 testes anteriores intactos | PASSOU |
 
 ## Bugs e Vulnerabilidades Abertas
 
 | ID | Severidade | Modulo | Descricao / Reproducao | Skill Responsavel | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| - | - | - | Nenhum bug critico, alto ou medio aberto na Sprint 3. | - | - |
+| - | - | - | Nenhum bug critico, alto ou medio aberto nas Sprints 3 e 4. | - | - |
 
 ## Observacoes Preventivas para Sprints Futuras (Sem Bloqueio)
-- **Rate limiting por IP / conexao (Sprint 4+):** O flood de `MOVE_REQUEST` ja e neutralizado no tick (mantendo apenas a ultima intencao), mas adicionar um contador de taxa por segundo no `ClientSessionHandler` (desconectando floods abusivos de chat/movimento) reforcara protecao contra DoS de largura de banda.
-- **Autenticacao real de conta/personagem (Sprint 4+):** Atualmente o `HANDSHAKE` aceita `clientName` livre com `UUID` efemero; ao introduzir persistencia em banco de dados, consultar estado persistido (`ACTIVE`/`SEALED`/`BANNED`) fora do EventLoop do Netty antes de criar a sessao.
+- **Rate limiting por IP / conexao (Sprint 5+):** Adicionar contador de taxa por segundo no `ClientSessionHandler` para desconectar floods abusivos de chat/movimento.
+- **Autenticacao real de conta/personagem (Sprint 5+):** Consultar estado persistido (`ACTIVE`/`SEALED`/`BANNED`) fora do EventLoop do Netty ao introduzir banco de dados.

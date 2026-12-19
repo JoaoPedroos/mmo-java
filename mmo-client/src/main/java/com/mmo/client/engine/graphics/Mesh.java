@@ -7,6 +7,7 @@ public final class Mesh implements AutoCloseable {
     private final int vaoId;
     private final int posVboId;
     private final int colVboId;
+    private final int normVboId;
     private final int vertexCount;
     private final int glDrawMode;
 
@@ -19,6 +20,7 @@ public final class Mesh implements AutoCloseable {
 
         this.posVboId = uploadAttribute(0, data.positions());
         this.colVboId = uploadAttribute(1, data.colors());
+        this.normVboId = uploadAttribute(2, data.normals());
 
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindVertexArray(0);
@@ -34,6 +36,7 @@ public final class Mesh implements AutoCloseable {
     public void close() {
         glDeleteBuffers(posVboId);
         glDeleteBuffers(colVboId);
+        glDeleteBuffers(normVboId);
         glDeleteVertexArrays(vaoId);
     }
 

@@ -3,8 +3,8 @@ package com.mmo.client;
 import com.mmo.client.engine.EngineWindow;
 import com.mmo.client.engine.camera.OrbitalCamera;
 import com.mmo.client.engine.graphics.Mesh;
-import com.mmo.client.engine.graphics.MeshData;
 import com.mmo.client.engine.graphics.ShaderProgram;
+import com.mmo.client.engine.graphics.StylizedModels;
 import com.mmo.client.net.MmoTcpClient;
 import com.mmo.client.world.ClientWorldState;
 import com.mmo.client.world.VisualEntity;
@@ -37,40 +37,56 @@ public final class MmoClientMain {
 
         MmoTcpClient tcpClient = tryConnect(host, port, playerName);
 
-        String windowTitle = tcpClient != null
-                ? "MMO Engine 3D - Sprint 3 (" + playerName + " @ " + host + ":" + port + ")"
-                : "MMO Engine 3D - Sprint 3 (Preview Offline)";
+        String baseTitle = tcpClient != null
+                ? "MMO Engine 3D - Sprint 4 (" + playerName + " @ " + host + ":" + port + ")"
+                : "MMO Engine 3D - Sprint 4 (Preview Offline)";
 
-        try (EngineWindow window = new EngineWindow(1280, 720, windowTitle, camera);
-             ShaderProgram shader = ShaderProgram.createBasicColorShader();
-             Mesh gridMesh = new Mesh(MeshData.createGrid(40, 1.0f));
-             Mesh localPlayerMesh = new Mesh(MeshData.createColoredBox(0.9f, 1.8f, 0.9f, 0.20f, 0.65f, 0.95f));
-             Mesh remotePlayerMesh = new Mesh(MeshData.createColoredBox(0.9f, 1.8f, 0.9f, 0.95f, 0.78f, 0.20f));
-             Mesh monsterMesh = new Mesh(MeshData.createColoredBox(0.8f, 1.3f, 0.8f, 0.25f, 0.75f, 0.25f));
-             Mesh npcMesh = new Mesh(MeshData.createColoredBox(0.9f, 1.8f, 0.9f, 0.65f, 0.45f, 0.85f));
-             Mesh pillarMesh = new Mesh(MeshData.createColoredBox(1.4f, 3.2f, 1.4f, 0.85f, 0.35f, 0.25f))) {
+        try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode()), camera);
+             ShaderProgram shader = ShaderProgram.createStylizedToonShader();
+             Mesh terrainMesh = new Mesh(StylizedModels.createStarterTerrain(20, 2.0f));
+             Mesh localHeroMesh = new Mesh(StylizedModels.createHeroMesh(true));
+             Mesh remoteHeroMesh = new Mesh(StylizedModels.createHeroMesh(false));
+             Mesh goblinMesh = new Mesh(StylizedModels.createGoblinMesh());
+             Mesh npcMesh = new Mesh(StylizedModels.createNpcMesh());
+             Mesh pillarMesh = new Mesh(StylizedModels.createRuinsPillarMesh());
+             Mesh shadowMesh = new Mesh(StylizedModels.createContactShadow(0.62f))) {
 
             Vector3f offlinePlayerPos = new Vector3f(0f, 0f, 0f);
+            float offlineYaw = 0.0f;
+            float offlineWalkPhase = 0.0f;
+
             Vector3f forward = new Vector3f();
             Vector3f right = new Vector3f();
             Vector3f moveDir = new Vector3f();
+            Vector3f lightDir = new Vector3f(0.45f, 0.85f, 0.35f).normalize();
+            Vector3f fogColor = new Vector3f(0.46f, 0.67f, 0.87f);
 
             Matrix4f identityModel = new Matrix4f();
             Matrix4f entityModel = new Matrix4f();
+            Matrix4f shadowModel = new Matrix4f();
             Matrix4f[] pillarModels = {
                     new Matrix4f().translate(6f, 0f, -6f),
                     new Matrix4f().translate(-8f, 0f, -5f),
                     new Matrix4f().translate(0f, 0f, -14f)
             };
 
+            OrbitalCamera.Mode lastDisplayedMode = camera.getMode();
             float inputSendTimer = 0.0f;
             boolean disconnectLogged = false;
             double lastTime = glfwGetTime();
+
+            System.out.println("[mmo-client] Controles: WASD mover | Botao Direito girar camera | Scroll zoom | Tecla V alternar Camera Livre / Top-Down Arcade");
 
             while (!window.shouldClose()) {
                 double now = glfwGetTime();
                 float deltaTime = (float) Math.min(now - lastTime, 0.1);
                 lastTime = now;
+
+                OrbitalCamera.Mode activeMode = camera.getMode();
+                if (activeMode != lastDisplayedMode) {
+                    window.setTitle(formatWindowTitle(baseTitle, activeMode));
+                    lastDisplayedMode = activeMode;
+                }
 
                 if (tcpClient != null) {
                     drainNetworkPackets(tcpClient, worldState);
@@ -95,41 +111,81 @@ public final class MmoClientMain {
                         camera.setTarget(local.renderX(), local.renderY() + 1.1f, local.renderZ());
                     }
                 } else {
-                    updateOfflinePreviewMovement(window, camera, offlinePlayerPos, forward, right, moveDir, deltaTime);
+                    boolean moved = updateOfflinePreviewMovement(window, camera, offlinePlayerPos, forward, right, moveDir, deltaTime);
+                    if (moved) {
+                        offlineYaw = (float) Math.atan2(moveDir.x, moveDir.z);
+                        offlineWalkPhase = (offlineWalkPhase + deltaTime * 11.0f) % ((float) (Math.PI * 2.0));
+                    } else {
+                        offlineWalkPhase = 0.0f;
+                    }
                     camera.setTarget(offlinePlayerPos.x, offlinePlayerPos.y + 1.1f, offlinePlayerPos.z);
                 }
+
+                camera.update(deltaTime);
+                Matrix4f viewMatrix = camera.updateViewMatrix();
 
                 window.beginFrame();
 
                 shader.bind();
-                shader.setUniformMatrix4f("uView", camera.updateViewMatrix());
+                shader.setUniformMatrix4f("uView", viewMatrix);
                 shader.setUniformMatrix4f("uProjection", camera.getProjectionMatrix());
+                shader.setUniform3f("uLightDir", lightDir);
+                shader.setUniform3f("uCameraPos", camera.getPosition());
+                shader.setUniform3f("uFogColor", fogColor);
 
-                // 1. Terreno em grid
+                // 1. Terreno estilizado (planicie iniciante)
+                shader.setUniform1i("uUnlit", 0);
                 shader.setUniformMatrix4f("uModel", identityModel);
-                gridMesh.render();
+                terrainMesh.render();
 
-                // 2. Entidades sincronizadas (ou preview offline se servidor estiver parado)
-                if (tcpClient != null) {
-                    int entityCount = worldState.entityCount();
-                    for (int i = 0; i < entityCount; i++) {
-                        VisualEntity entity = worldState.entityAt(i);
-                        entityModel.identity()
-                                .translate(entity.renderX(), entity.renderY(), entity.renderZ())
-                                .rotateY(entity.renderYaw());
-                        shader.setUniformMatrix4f("uModel", entityModel);
-                        selectMesh(entity, localPlayerMesh, remotePlayerMesh, monsterMesh, npcMesh).render();
-                    }
-                } else {
-                    entityModel.identity().translate(offlinePlayerPos);
-                    shader.setUniformMatrix4f("uModel", entityModel);
-                    localPlayerMesh.render();
-                }
-
-                // 3. Pilares de referencia espacial no mundo
+                // 2. Pilares de ruinas estilizados
                 for (Matrix4f pillarModel : pillarModels) {
                     shader.setUniformMatrix4f("uModel", pillarModel);
                     pillarMesh.render();
+                }
+
+                // 3. Entidades sincronizadas + sombras de contato (ou preview offline)
+                if (tcpClient != null) {
+                    int entityCount = worldState.entityCount();
+
+                    // 3a. Sombras de contato no chao (unlit para contraste nitido na camera de cima)
+                    shader.setUniform1i("uUnlit", 1);
+                    for (int i = 0; i < entityCount; i++) {
+                        VisualEntity entity = worldState.entityAt(i);
+                        float shadowScale = (entity.entityType() == EntityType.MONSTER) ? 0.85f : 1.0f;
+                        shadowModel.identity()
+                                .translate(entity.renderX(), entity.renderY(), entity.renderZ())
+                                .scale(shadowScale, 1.0f, shadowScale);
+                        shader.setUniformMatrix4f("uModel", shadowModel);
+                        shadowMesh.render();
+                    }
+
+                    // 3b. Modelos 3D estilizados com cel-shading + animacao procedural de caminhada
+                    shader.setUniform1i("uUnlit", 0);
+                    for (int i = 0; i < entityCount; i++) {
+                        VisualEntity entity = worldState.entityAt(i);
+                        entityModel.identity()
+                                .translate(entity.renderX(), entity.renderY() + entity.walkBobY(), entity.renderZ())
+                                .rotateY(entity.renderYaw())
+                                .rotateZ(entity.walkTiltZ());
+                        shader.setUniformMatrix4f("uModel", entityModel);
+                        selectMesh(entity, localHeroMesh, remoteHeroMesh, goblinMesh, npcMesh).render();
+                    }
+                } else {
+                    shader.setUniform1i("uUnlit", 1);
+                    shadowModel.identity().translate(offlinePlayerPos.x, offlinePlayerPos.y, offlinePlayerPos.z);
+                    shader.setUniformMatrix4f("uModel", shadowModel);
+                    shadowMesh.render();
+
+                    shader.setUniform1i("uUnlit", 0);
+                    float bobY = Math.abs((float) Math.sin(offlineWalkPhase)) * 0.11f;
+                    float tiltZ = (float) Math.sin(offlineWalkPhase) * 0.07f;
+                    entityModel.identity()
+                            .translate(offlinePlayerPos.x, offlinePlayerPos.y + bobY, offlinePlayerPos.z)
+                            .rotateY(offlineYaw)
+                            .rotateZ(tiltZ);
+                    shader.setUniformMatrix4f("uModel", entityModel);
+                    localHeroMesh.render();
                 }
 
                 shader.unbind();
@@ -140,6 +196,13 @@ public final class MmoClientMain {
                 tcpClient.close();
             }
         }
+    }
+
+    private static String formatWindowTitle(String baseTitle, OrbitalCamera.Mode mode) {
+        String label = (mode == OrbitalCamera.Mode.TOP_DOWN_ARCADE)
+                ? "Camera: Top-Down Arcade [V]"
+                : "Camera: Livre 3D [V]";
+        return baseTitle + " | " + label;
     }
 
     private static MmoTcpClient tryConnect(String host, int port, String playerName) {
@@ -211,7 +274,7 @@ public final class MmoClientMain {
         return true;
     }
 
-    private static void updateOfflinePreviewMovement(
+    private static boolean updateOfflinePreviewMovement(
             EngineWindow window,
             OrbitalCamera camera,
             Vector3f playerPos,
@@ -224,7 +287,9 @@ public final class MmoClientMain {
         if (moveDir.lengthSquared() > 0.0001f) {
             moveDir.normalize().mul(PLAYER_SPEED * deltaTime);
             playerPos.add(moveDir);
+            return true;
         }
+        return false;
     }
 
     private static void computeMoveDirection(
@@ -254,17 +319,17 @@ public final class MmoClientMain {
 
     private static Mesh selectMesh(
             VisualEntity entity,
-            Mesh localPlayerMesh,
-            Mesh remotePlayerMesh,
-            Mesh monsterMesh,
+            Mesh localHeroMesh,
+            Mesh remoteHeroMesh,
+            Mesh goblinMesh,
             Mesh npcMesh
     ) {
         if (entity.isLocalPlayer()) {
-            return localPlayerMesh;
+            return localHeroMesh;
         }
         return switch (entity.entityType()) {
-            case PLAYER -> remotePlayerMesh;
-            case MONSTER -> monsterMesh;
+            case PLAYER -> remoteHeroMesh;
+            case MONSTER -> goblinMesh;
             case NPC -> npcMesh;
         };
     }
