@@ -54,7 +54,7 @@ public final class MmoClientMain {
 
         String baseTitle = tcpClient != null
                 ? playerName + " @ " + host + ":" + port
-                : "MMO Engine 3D - Sprint 7 (Preview Offline)";
+                : "MMO Engine 3D - Sprint 8 (Preview Offline)";
 
         try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode(), null, false), camera);
              ShaderProgram shader = ShaderProgram.createStylizedToonShader();
@@ -67,7 +67,10 @@ public final class MmoClientMain {
              TexturedMesh goblinGlbMesh = tryLoadTexturedGlb("/assets/mobs/goblin_scout.glb");
              Mesh npcMesh = new Mesh(StylizedModels.createNpcMesh());
              Mesh oreVeinMesh = new Mesh(StylizedModels.createOreVeinMesh());
+             Mesh bossChestMesh = new Mesh(StylizedModels.createBossChestMesh());
              Mesh pillarMesh = new Mesh(StylizedModels.createRuinsPillarMesh());
+             Mesh treeMesh = new Mesh(StylizedModels.createTreeMesh());
+             Mesh forgeMesh = new Mesh(StylizedModels.createForgeAnvilMesh());
              Mesh shadowMesh = new Mesh(StylizedModels.createContactShadow(0.62f));
              Mesh hpBarBgMesh = new Mesh(StylizedModels.createHealthBarBackground(HP_BAR_BG_WIDTH, 0.16f));
              Mesh hpBarPlayerFillMesh = new Mesh(StylizedModels.createHealthBarFill(HP_BAR_FILL_WIDTH, 0.10f, 0.22f, 0.85f, 0.36f));
@@ -87,10 +90,29 @@ public final class MmoClientMain {
             Matrix4f entityModel = new Matrix4f();
             Matrix4f shadowModel = new Matrix4f();
             Matrix4f barModel = new Matrix4f();
+            Matrix4f viewProjection = new Matrix4f();
+            Matrix4f forgeModel = new Matrix4f().translate(-5.8f, 0f, -5.6f).rotateY(0.65f);
             Matrix4f[] pillarModels = {
+                    // Ruinas da estrada inicial
                     new Matrix4f().translate(6f, 0f, -6f),
                     new Matrix4f().translate(-8f, 0f, -5f),
-                    new Matrix4f().translate(0f, 0f, -14f)
+                    new Matrix4f().translate(0f, 0f, -14f),
+                    // 4 pilares marcando a Arena do World Boss (24, -22)
+                    new Matrix4f().translate(17.5f, 0f, -15.5f).scale(1.25f),
+                    new Matrix4f().translate(30.5f, 0f, -15.5f).scale(1.25f),
+                    new Matrix4f().translate(17.5f, 0f, -28.5f).scale(1.25f),
+                    new Matrix4f().translate(30.5f, 0f, -28.5f).scale(1.25f)
+            };
+            Matrix4f[] treeModels = {
+                    new Matrix4f().translate(-11f, 0f, -13f).scale(1.10f),
+                    new Matrix4f().translate(-16f, 0f, -6f).scale(1.25f),
+                    new Matrix4f().translate(-14f, 0f, 11f).scale(1.05f),
+                    new Matrix4f().translate(-3f, 0f, 14f).scale(1.20f),
+                    new Matrix4f().translate(7f, 0f, 16f).scale(1.15f),
+                    new Matrix4f().translate(22f, 0f, 8f).scale(1.30f),
+                    new Matrix4f().translate(27f, 0f, -5f).scale(1.10f),
+                    new Matrix4f().translate(8f, 0f, -22f).scale(1.20f),
+                    new Matrix4f().translate(-5f, 0f, -24f).scale(1.25f)
             };
 
             OrbitalCamera.Mode lastDisplayedMode = camera.getMode();
@@ -219,11 +241,17 @@ public final class MmoClientMain {
                 shader.setUniformMatrix4f("uModel", identityModel);
                 terrainMesh.render();
 
-                // 2. Pilares de ruinas estilizados
+                // 2. Cenario estilizado (Pilares de ruinas, Arvores da floresta e Forja do Ferreiro)
                 for (Matrix4f pillarModel : pillarModels) {
                     shader.setUniformMatrix4f("uModel", pillarModel);
                     pillarMesh.render();
                 }
+                for (Matrix4f treeModel : treeModels) {
+                    shader.setUniformMatrix4f("uModel", treeModel);
+                    treeMesh.render();
+                }
+                shader.setUniformMatrix4f("uModel", forgeModel);
+                forgeMesh.render();
 
                 // 3. Entidades sincronizadas + sombras + barras de HP 3D
                 if (tcpClient != null) {
@@ -234,8 +262,8 @@ public final class MmoClientMain {
                     for (int i = 0; i < entityCount; i++) {
                         VisualEntity entity = worldState.entityAt(i);
                         float shadowScale = switch (entity.entityType()) {
-                            case MONSTER -> 0.85f;
-                            case RESOURCE_NODE -> 1.25f;
+                            case MONSTER -> entity.isBoss() ? 1.75f : 0.85f;
+                            case RESOURCE_NODE -> entity.isBossChest() ? 1.35f : 1.25f;
                             case PLAYER, NPC -> 1.0f;
                         };
                         shadowModel.identity()
@@ -245,7 +273,7 @@ public final class MmoClientMain {
                         shadowMesh.render();
                     }
 
-                    // 3b. Modelos 3D estilizados (Heroi, Ferreiro, Veio de Aco Sombrio e fallback de Goblin)
+                    // 3b. Modelos 3D estilizados (Heroi, Ferreiro, Veios, Bau de World Boss e fallback de Goblin)
                     shader.setUniform1i("uUnlit", 0);
                     boolean hasTexturedMonsters = false;
                     for (int i = 0; i < entityCount; i++) {
@@ -255,16 +283,21 @@ public final class MmoClientMain {
                             continue;
                         }
                         float yOffset = entity.walkBobY() + entity.hitPopY();
+                        float scale = entity.isBoss() ? 1.85f : 1.0f;
+                        if (entity.isBossChest()) {
+                            yOffset += (float) Math.sin(now * 3.5) * 0.05f + 0.05f;
+                        }
                         entityModel.identity()
                                 .translate(entity.renderX(), entity.renderY() + yOffset, entity.renderZ())
                                 .rotateY(entity.renderYaw())
                                 .rotateX(entity.attackLungePitch())
-                                .rotateZ(entity.walkTiltZ());
+                                .rotateZ(entity.walkTiltZ())
+                                .scale(scale);
                         shader.setUniformMatrix4f("uModel", entityModel);
-                        selectMesh(entity, localHeroMesh, remoteHeroMesh, goblinMesh, npcMesh, oreVeinMesh).render();
+                        selectMesh(entity, localHeroMesh, remoteHeroMesh, goblinMesh, npcMesh, oreVeinMesh, bossChestMesh).render();
                     }
 
-                    // 3b-glb. Monstros com modelo .glb texturizado real (Goblin)
+                    // 3b-glb. Monstros com modelo .glb texturizado real (Goblin e World Boss Rei Goblin)
                     if (hasTexturedMonsters && goblinGlbMesh != null) {
                         texturedShader.bind();
                         texturedShader.setUniformMatrix4f("uView", viewMatrix);
@@ -280,11 +313,13 @@ public final class MmoClientMain {
                                 continue;
                             }
                             float yOffset = entity.walkBobY() + entity.hitPopY();
+                            float bossScale = entity.isBoss() ? 1.85f : 1.0f;
                             entityModel.identity()
                                     .translate(entity.renderX(), entity.renderY() + yOffset, entity.renderZ())
                                     .rotateY(entity.renderYaw())
                                     .rotateX(entity.attackLungePitch())
-                                    .rotateZ(entity.walkTiltZ());
+                                    .rotateZ(entity.walkTiltZ())
+                                    .scale(bossScale);
                             texturedShader.setUniformMatrix4f("uModel", entityModel);
                             goblinGlbMesh.render();
                         }
@@ -302,12 +337,16 @@ public final class MmoClientMain {
                         if (!entity.hasVitals()) {
                             continue;
                         }
-                        float barHeight = (entity.entityType() == EntityType.MONSTER) ? 1.65f : 2.25f;
+                        float barHeight = entity.isBoss()
+                                ? 2.95f
+                                : ((entity.entityType() == EntityType.MONSTER) ? 1.70f : 2.25f);
+                        float barWidthScale = entity.isBoss() ? 1.70f : 1.0f;
 
                         barModel.identity()
                                 .translate(entity.renderX(), entity.renderY() + barHeight, entity.renderZ())
                                 .rotateY(camYaw)
-                                .rotateX(camPitchTilt);
+                                .rotateX(camPitchTilt)
+                                .scale(barWidthScale, entity.isBoss() ? 1.25f : 1.0f, 1.0f);
                         shader.setUniformMatrix4f("uModel", barModel);
                         hpBarBgMesh.render();
 
@@ -341,7 +380,8 @@ public final class MmoClientMain {
 
                 shader.unbind();
 
-                // 4. HUD 2D em tela (HP, Aco Sombrio, Hotbar 1..6, Auto-Combate [B], Log & Banner)
+                // 4. HUD 2D em tela (Numeros de Dano 3D->2D, HP, Hotbar 1..6, World Boss, Auto-Combate [B])
+                camera.getProjectionMatrix().mul(viewMatrix, viewProjection);
                 hudRenderer.render(
                         window.getWidth(),
                         window.getHeight(),
@@ -350,7 +390,8 @@ public final class MmoClientMain {
                         worldState,
                         hudState,
                         autoCombat,
-                        activeMode
+                        activeMode,
+                        viewProjection
                 );
 
                 window.endFrame();
@@ -419,11 +460,24 @@ public final class MmoClientMain {
                         "[mmo-client] Despawn entityId=" + despawn.entityId()
                 );
                 case Packet.CombatHit hit -> {
-                    if (hit.attackerEntityId().equals(worldState.localPlayerId())) {
+                    boolean localAttacker = hit.attackerEntityId().equals(worldState.localPlayerId());
+                    if (localAttacker) {
                         hudState.triggerSkillCooldown(hit.skillId());
                     }
                     VisualEntity atk = worldState.findEntity(hit.attackerEntityId());
                     VisualEntity tgt = worldState.findEntity(hit.targetEntityId());
+                    if (tgt != null) {
+                        float popupY = tgt.isBoss() ? 2.65f : 1.75f;
+                        boolean isSkillHit = hit.skillId() > 0;
+                        String dmgLabel = isSkillHit ? ("-" + hit.damage() + "!") : ("-" + hit.damage());
+                        if (tgt.isLocalPlayer()) {
+                            hudState.spawnFloatingText(tgt.renderX(), popupY, tgt.renderZ(), dmgLabel, 1.0f, 0.28f, 0.28f);
+                        } else if (isSkillHit) {
+                            hudState.spawnFloatingText(tgt.renderX(), popupY, tgt.renderZ(), dmgLabel, 1.0f, 0.86f, 0.22f);
+                        } else {
+                            hudState.spawnFloatingText(tgt.renderX(), popupY, tgt.renderZ(), dmgLabel, 1.0f, 0.98f, 0.92f);
+                        }
+                    }
                     String atkName = atk != null ? atk.name() : "Entidade";
                     String tgtName = tgt != null ? tgt.name() : "Alvo";
                     String line = atkName + " -> " + tgtName + " -" + hit.damage() + " HP (" + hit.targetRemainingHp() + ")";
@@ -571,7 +625,8 @@ public final class MmoClientMain {
             Mesh remoteHeroMesh,
             Mesh goblinMesh,
             Mesh npcMesh,
-            Mesh oreVeinMesh
+            Mesh oreVeinMesh,
+            Mesh bossChestMesh
     ) {
         if (entity.isLocalPlayer()) {
             return localHeroMesh;
@@ -580,7 +635,7 @@ public final class MmoClientMain {
             case PLAYER -> remoteHeroMesh;
             case MONSTER -> goblinMesh;
             case NPC -> npcMesh;
-            case RESOURCE_NODE -> oreVeinMesh;
+            case RESOURCE_NODE -> entity.isBossChest() ? bossChestMesh : oreVeinMesh;
         };
     }
 

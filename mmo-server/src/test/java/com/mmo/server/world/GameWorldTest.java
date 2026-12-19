@@ -43,8 +43,9 @@ class GameWorldTest {
         world.tick();
 
         assertEquals(1, world.playerCount());
-        // LoginSuccess + PlayerVitals + PlayerProgression + GoblinSpawn + GoblinVitals + 3 WorldObjects
-        assertEquals(8, senderA.sent.size());
+        // LoginSuccess + PlayerVitals + PlayerProgression + (mobs * 2 [Spawn+Vitals]) + worldObjects
+        int expectedInitialPackets = 3 + (world.mobCount() * 2) + world.worldObjectCount();
+        assertEquals(expectedInitialPackets, senderA.sent.size());
         assertTrue(senderA.sent.get(0) instanceof Packet.LoginSuccess);
         Packet.LoginSuccess loginA = (Packet.LoginSuccess) senderA.sent.get(0);
         assertEquals(playerAId, loginA.playerEntityId());
@@ -412,42 +413,136 @@ class GameWorldTest {
     }
 
     @Test
-    void shouldAwakenNewSkillOnFirstGoblinKillAndAllowCastingIt() {
+    void shouldNotAwakenSkillOnNormalGoblinAndSpawnBossChestOnWorldBossKill() {
+        UUID bossId = UUID.fromString("00000000-0000-4000-8000-000000000199");
         UUID sessionId = UUID.randomUUID();
         UUID playerId = UUID.randomUUID();
         RecordingSender sender = new RecordingSender();
 
-        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "LuckyHero", EntityState.ACTIVE, sender));
+        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "BossHunter", EntityState.ACTIVE, sender));
         world.tick();
 
         PlayerEntity player = world.findPlayerById(playerId);
         MobEntity goblin = world.findMobById(GOBLIN_UUID);
+        MobEntity boss = world.findMobById(bossId);
         assertNotNull(player);
         assertNotNull(goblin);
-        assertEquals(1, player.unlockedSkillCount());
+        assertNotNull(boss);
+        assertTrue(boss.isBoss());
 
-        // Deixa Goblin com 10 HP e finaliza com ataque basico
+        // 1. Abate de Goblin comum NAO desperta skill nem gera bau (apenas maestria + Aco Sombrio)
         goblin.setHp(10);
         player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.8f, 0.0f);
         world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 0));
         world.tick();
 
         assertEquals(1, player.combatKills());
-        assertEquals(1, player.oreBalance()); // Drop de Aco Sombrio do Goblin
-        assertEquals(2, player.unlockedSkillCount(), "1o abate deve garantir despertar de nova skill");
+        assertEquals(1, player.oreBalance());
+        assertEquals(1, player.unlockedSkillCount(), "Mob comum nao deve despertar skill");
+        assertTrue(world.findWorldObjectsByRole(GameWorld.ROLE_BOSS_CHEST).isEmpty());
+
+        // 2. Abate do World Boss Rei Goblin faz spawn do Bau do World Boss no chao
+        for (int w = 0; w < world.playerAttackCooldownTicks(); w++) {
+            world.tick();
+        }
+        boss.setHp(10);
+        player.setPosition(boss.x(), 0.0f, boss.z() + 1.8f, 0.0f);
+        sender.sent.clear();
+        world.enqueue(new ServerCommand.Attack(sessionId, bossId, (short) 0));
+        world.tick();
+
+        List<WorldObjectEntity> chests = world.findWorldObjectsByRole(GameWorld.ROLE_BOSS_CHEST);
+        assertEquals(1, chests.size(), "Abate do World Boss deve criar exatamente 1 Bau no chao");
+        WorldObjectEntity chest = chests.get(0);
+        assertEquals(boss.x(), chest.x(), 0.01f);
+        assertEquals(boss.z(), chest.z(), 0.01f);
+        assertTrue(sender.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntitySpawn s && s.entityId().equals(chest.entityId())));
+        assertTrue(sender.sent.stream().anyMatch(p ->
+                p instanceof Packet.ChatMessage c && c.message().contains("[WORLD BOSS]")));
+
+        // 3. Tentar abrir o bau fora do alcance e rejeitado (anti-reach)
+        player.setPosition(0.0f, 0.0f, 0.0f, 0.0f);
+        world.enqueue(new ServerCommand.Interact(sessionId, chest.entityId()));
+        world.tick();
+        assertEquals(1, world.findWorldObjectsByRole(GameWorld.ROLE_BOSS_CHEST).size());
+
+        // 4. Abrir o bau no alcance consome o bau e entrega saque; 2a abertura do mesmo UUID e bloqueada (anti-dupe)
+        int oreBeforeChest = player.oreBalance();
+        int refineBeforeChest = player.weaponRefineLevel();
+        int skillsBeforeChest = player.unlockedSkillCount();
+        player.setPosition(chest.x() + 1.2f, 0.0f, chest.z(), 0.0f);
+        sender.sent.clear();
+        world.enqueue(new ServerCommand.Interact(sessionId, chest.entityId()));
+        world.tick();
+
+        assertTrue(world.findWorldObjectsByRole(GameWorld.ROLE_BOSS_CHEST).isEmpty(), "Bau deve despawnar ao ser aberto");
+        assertTrue(sender.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntityDespawn d && d.entityId().equals(chest.entityId())));
+        boolean gotAnyLoot = player.oreBalance() > oreBeforeChest
+                || player.weaponRefineLevel() > refineBeforeChest
+                || player.unlockedSkillCount() > skillsBeforeChest;
+        assertTrue(gotAnyLoot, "Bau do World Boss deve entregar saque valido");
+
+        // Tentativa de reabrir o mesmo bau nao altera nada
+        int oreAfter = player.oreBalance();
+        int refineAfter = player.weaponRefineLevel();
+        int skillsAfter = player.unlockedSkillCount();
+        for (int w = 0; w < 25; w++) {
+            world.tick();
+        }
+        world.enqueue(new ServerCommand.Interact(sessionId, chest.entityId()));
+        world.tick();
+        assertEquals(oreAfter, player.oreBalance());
+        assertEquals(refineAfter, player.weaponRefineLevel());
+        assertEquals(skillsAfter, player.unlockedSkillCount());
+    }
+
+    @Test
+    void shouldAwakenSkillFromBossChestWhenLuckyAndAllowCastingIt() throws Exception {
+        // Catalogo deterministico com 100% de chance no bau para validar o fluxo de despertar + cast da skill
+        var defaultSkills = com.mmo.server.config.SkillCatalogLoader.loadDefault();
+        var luckyCatalog = new com.mmo.server.config.SkillCatalog(
+                defaultSkills.schemaVersion(),
+                0.0f,
+                1.0f,
+                false,
+                defaultSkills.skills()
+        );
+        GameWorld luckyWorld = new GameWorld(config, luckyCatalog, new Random(7L));
+        UUID bossId = UUID.fromString("00000000-0000-4000-8000-000000000199");
+        UUID sessionId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        RecordingSender sender = new RecordingSender();
+
+        luckyWorld.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "LuckySlayer", EntityState.ACTIVE, sender));
+        luckyWorld.tick();
+
+        PlayerEntity player = luckyWorld.findPlayerById(playerId);
+        MobEntity boss = luckyWorld.findMobById(bossId);
+        boss.setHp(10);
+        player.setPosition(boss.x(), 0.0f, boss.z() + 1.8f, 0.0f);
+        luckyWorld.enqueue(new ServerCommand.Attack(sessionId, bossId, (short) 0));
+        luckyWorld.tick();
+
+        WorldObjectEntity chest = luckyWorld.findWorldObjectsByRole(GameWorld.ROLE_BOSS_CHEST).get(0);
+        luckyWorld.enqueue(new ServerCommand.Interact(sessionId, chest.entityId()));
+        luckyWorld.tick();
+
+        assertEquals(2, player.unlockedSkillCount(), "Bau sortudo deve despertar uma nova skill");
         short awakenedSkillId = player.unlockedSkillIdsSnapshot().get(1);
         assertTrue(awakenedSkillId > 0);
 
-        // Respawna Goblin e testa uso real da skill despertada com multiplicador > 1.0
-        int respawnTicks = goblin.template().respawnSeconds() * world.tickRateHz();
-        for (int t = 0; t < respawnTicks; t++) {
-            world.tick();
+        // Testa uso real da skill despertada em um Goblin comum com dano maior que o basico (25)
+        for (int w = 0; w < luckyWorld.playerAttackCooldownTicks(); w++) {
+            luckyWorld.tick();
         }
+        MobEntity goblin = luckyWorld.findMobById(GOBLIN_UUID);
         player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.8f, 0.0f);
-        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, awakenedSkillId));
-        world.tick();
+        luckyWorld.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, awakenedSkillId));
+        luckyWorld.tick();
 
-        assertTrue(goblin.hp() < 95, "Skill despertada deve causar mais dano que o ataque basico (25)");
+        assertTrue(goblin.hp() < 95, "Skill despertada no Bau do Boss deve causar dano > 25");
     }
 
     private static final class RecordingSender implements SessionSender {

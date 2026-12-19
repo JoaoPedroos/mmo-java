@@ -8,6 +8,7 @@ import com.mmo.client.world.VisualEntity;
 import com.mmo.shared.model.EntityType;
 import com.mmo.shared.protocol.Packet;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 import org.lwjgl.stb.STBEasyFont;
 import org.lwjgl.system.MemoryUtil;
 
@@ -35,6 +36,7 @@ public final class HudRenderer implements AutoCloseable {
     private final FloatBuffer vertexBuffer;
     private final ByteBuffer stbTextBuffer;
     private final Matrix4f orthoProjection = new Matrix4f();
+    private final Vector4f clipTmp = new Vector4f();
 
     private int vertexCount = 0;
 
@@ -68,7 +70,8 @@ public final class HudRenderer implements AutoCloseable {
             ClientWorldState worldState,
             HudState hudState,
             AutoCombatController autoCombat,
-            OrbitalCamera.Mode cameraMode
+            OrbitalCamera.Mode cameraMode,
+            Matrix4f viewProjection
     ) {
         if (screenWidth <= 0 || screenHeight <= 0) {
             return;
@@ -77,6 +80,9 @@ public final class HudRenderer implements AutoCloseable {
         vertexCount = 0;
         vertexBuffer.clear();
 
+        if (viewProjection != null) {
+            drawFloatingDamageTexts(screenWidth, screenHeight, hudState, viewProjection);
+        }
         drawCharacterStatusCard(playerName, connected, worldState);
         drawControlsLegend(screenWidth);
         drawTopCenterContext(screenWidth, worldState, hudState);
@@ -187,41 +193,79 @@ public final class HudRenderer implements AutoCloseable {
             topY += 48f;
         }
 
-        // 2. Alvo mais proximo (Goblin) ou prompt contextual [E] (Ferreiro / Aco Sombrio)
-        VisualEntity monster = worldState.findNearestMonster(12.0f);
+        // 2. Alvo mais proximo (Goblin / World Boss) ou prompt contextual [E] (Bau / Ferreiro / Aco)
+        VisualEntity monster = worldState.findNearestMonster(16.0f);
         if (monster != null && monster.hasVitals()) {
-            float w = 280f;
-            float h = 54f;
+            boolean isBoss = monster.isBoss();
+            float w = isBoss ? 380f : 280f;
+            float h = isBoss ? 60f : 54f;
             float x = (screenWidth - w) * 0.5f;
-            drawPanel(x, topY, w, h, 0.12f, 0.06f, 0.08f, 0.86f, 0.88f, 0.28f, 0.24f, 0.92f);
+            if (isBoss) {
+                drawPanel(x, topY, w, h, 0.16f, 0.05f, 0.09f, 0.90f, 0.98f, 0.78f, 0.22f, 1.0f);
+            } else {
+                drawPanel(x, topY, w, h, 0.12f, 0.06f, 0.08f, 0.86f, 0.88f, 0.28f, 0.24f, 0.92f);
+            }
 
-            String label = HudState.sanitizeAscii(monster.name()).toUpperCase()
+            String prefix = isBoss ? "[WORLD BOSS] " : "";
+            String label = prefix + HudState.sanitizeAscii(monster.name()).toUpperCase()
                     + "   " + monster.currentHp() + " / " + monster.maxHp();
-            drawText(x + 12f, topY + 8f, 1.65f, label, 1.0f, 0.88f, 0.86f, 1.0f);
+            drawText(x + 12f, topY + 9f, isBoss ? 1.75f : 1.65f, label,
+                    1.0f, isBoss ? 0.90f : 0.88f, isBoss ? 0.46f : 0.86f, 1.0f);
 
             float barX = x + 12f;
-            float barY = topY + 30f;
+            float barY = topY + (isBoss ? 34f : 30f);
             float barW = w - 24f;
-            drawRect(barX, barY, barW, 14f, 0.18f, 0.12f, 0.12f, 0.95f);
-            drawRect(barX + 1.5f, barY + 1.5f, (barW - 3f) * monster.hpRatio(), 11f, 0.90f, 0.22f, 0.18f, 1.0f);
-            topY += 62f;
+            float barH = isBoss ? 16f : 14f;
+            drawRect(barX, barY, barW, barH, 0.18f, 0.10f, 0.12f, 0.95f);
+            drawRect(barX + 1.5f, barY + 1.5f, (barW - 3f) * monster.hpRatio(), barH - 3f,
+                    isBoss ? 0.95f : 0.90f, isBoss ? 0.18f : 0.22f, isBoss ? 0.26f : 0.18f, 1.0f);
+            topY += h + 8f;
         }
 
         VisualEntity interactable = worldState.findNearestInteractable(3.5f);
         if (interactable != null) {
+            boolean isBossChest = interactable.isBossChest();
             boolean isSmith = interactable.entityType() == EntityType.NPC;
-            String prompt = isSmith
-                    ? "[E] REFINAR ARMA NO FERREIRO"
-                    : "[E] MINERAR ACO SOMBRIO";
-            float pw = textWidth(prompt, 1.65f) + 28f;
+            String prompt = isBossChest
+                    ? "[E] ABRIR BAU DO WORLD BOSS!"
+                    : (isSmith ? "[E] REFINAR ARMA NO FERREIRO" : "[E] MINERAR ACO SOMBRIO");
+            float scale = isBossChest ? 1.80f : 1.65f;
+            float pw = textWidth(prompt, scale) + 30f;
             float px = (screenWidth - pw) * 0.5f;
-            if (isSmith) {
+            if (isBossChest) {
+                drawPanel(px, topY, pw, 36f, 0.24f, 0.14f, 0.04f, 0.94f, 1.00f, 0.84f, 0.20f, 1.0f);
+                drawText(px + 15f, topY + 11f, scale, prompt, 1.0f, 0.95f, 0.48f, 1.0f);
+            } else if (isSmith) {
                 drawPanel(px, topY, pw, 32f, 0.16f, 0.11f, 0.06f, 0.88f, 0.95f, 0.76f, 0.26f, 0.95f);
-                drawText(px + 14f, topY + 10f, 1.65f, prompt, 1.0f, 0.92f, 0.56f, 1.0f);
+                drawText(px + 14f, topY + 10f, scale, prompt, 1.0f, 0.92f, 0.56f, 1.0f);
             } else {
                 drawPanel(px, topY, pw, 32f, 0.09f, 0.09f, 0.20f, 0.88f, 0.48f, 0.58f, 1.0f, 0.95f);
-                drawText(px + 14f, topY + 10f, 1.65f, prompt, 0.80f, 0.88f, 1.0f, 1.0f);
+                drawText(px + 14f, topY + 10f, scale, prompt, 0.80f, 0.88f, 1.0f, 1.0f);
             }
+        }
+    }
+
+    private void drawFloatingDamageTexts(int screenWidth, int screenHeight, HudState hudState, Matrix4f viewProjection) {
+        List<HudState.FloatingText> popups = hudState.floatingTexts();
+        for (int i = 0; i < popups.size(); i++) {
+            HudState.FloatingText ft = popups.get(i);
+            clipTmp.set(ft.worldX(), ft.currentWorldY(), ft.worldZ(), 1.0f).mul(viewProjection);
+            if (clipTmp.w <= 0.05f) {
+                continue;
+            }
+            float ndcX = clipTmp.x / clipTmp.w;
+            float ndcY = clipTmp.y / clipTmp.w;
+            if (ndcX < -1.1f || ndcX > 1.1f || ndcY < -1.1f || ndcY > 1.1f) {
+                continue;
+            }
+            float sx = (ndcX * 0.5f + 0.5f) * screenWidth;
+            float sy = (0.5f - ndcY * 0.5f) * screenHeight;
+            float scale = 2.15f;
+            float tw = textWidth(ft.text(), scale);
+            float alpha = ft.alpha();
+            // Sombra preta para leitura nitida sobre qualquer terreno
+            drawText(sx - (tw * 0.5f) + 2f, sy + 2f, scale, ft.text(), 0.04f, 0.04f, 0.06f, alpha * 0.90f);
+            drawText(sx - (tw * 0.5f), sy, scale, ft.text(), ft.r(), ft.g(), ft.b(), alpha);
         }
     }
 

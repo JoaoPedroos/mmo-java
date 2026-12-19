@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * Estado puramente visual da HUD in-game (headless, 100% testavel sem OpenGL).
- * Mantem log de eventos, cooldown visual dos slots da hotbar e banner de Despertar de Skill.
+ * Mantem log de eventos, cooldown visual dos slots da hotbar, banner de Despertar/World Boss
+ * e numeros flutuantes de dano 3D -> 2D.
  */
 public final class HudState {
 
@@ -23,12 +24,80 @@ public final class HudState {
     public record LogEntry(LogKind kind, String text) {
     }
 
+    public static final class FloatingText {
+        private final float worldX;
+        private final float worldY;
+        private final float worldZ;
+        private final String text;
+        private final float r;
+        private final float g;
+        private final float b;
+        private final float duration;
+        private float elapsed;
+
+        public FloatingText(float worldX, float worldY, float worldZ, String text, float r, float g, float b, float duration) {
+            this.worldX = worldX;
+            this.worldY = worldY;
+            this.worldZ = worldZ;
+            this.text = text;
+            this.r = r;
+            this.g = g;
+            this.b = b;
+            this.duration = duration;
+        }
+
+        public float worldX() {
+            return worldX;
+        }
+
+        public float currentWorldY() {
+            return worldY + (progress() * 1.15f);
+        }
+
+        public float worldZ() {
+            return worldZ;
+        }
+
+        public String text() {
+            return text;
+        }
+
+        public float r() {
+            return r;
+        }
+
+        public float g() {
+            return g;
+        }
+
+        public float b() {
+            return b;
+        }
+
+        public float alpha() {
+            float p = progress();
+            return Math.max(0.0f, 1.0f - (p * p));
+        }
+
+        public float progress() {
+            return Math.min(1.0f, elapsed / duration);
+        }
+
+        boolean advanceAndCheckExpired(float deltaTime) {
+            elapsed += deltaTime;
+            return elapsed >= duration;
+        }
+    }
+
     public static final int MAX_LOG_ENTRIES = 6;
+    public static final int MAX_FLOATING_TEXTS = 24;
     private static final int MAX_TRACKED_SKILLS = 64;
     private static final float BANNER_DURATION_SECONDS = 4.0f;
+    private static final float DEFAULT_FLOATING_DURATION = 1.10f;
 
     private final Deque<LogEntry> logEntries = new ArrayDeque<>(MAX_LOG_ENTRIES + 1);
     private final List<LogEntry> logSnapshot = new ArrayList<>(MAX_LOG_ENTRIES);
+    private final List<FloatingText> floatingTexts = new ArrayList<>(MAX_FLOATING_TEXTS);
     private final float[] skillCooldownRemaining = new float[MAX_TRACKED_SKILLS];
     private final float[] skillCooldownTotal = new float[MAX_TRACKED_SKILLS];
 
@@ -57,8 +126,10 @@ public final class HudState {
             return;
         }
         LogKind kind;
-        if (message.contains("[DESPERTAR")) {
+        if (message.contains("[DESPERTAR") || message.contains("[WORLD BOSS]")) {
             kind = LogKind.AWAKEN;
+        } else if (message.contains("[BAU BOSS]")) {
+            kind = LogKind.BLACKSMITH;
         } else if (message.contains("[MINERACAO]") || message.contains("Mineracao")) {
             kind = LogKind.MINING;
         } else if (message.contains("[FERREIRO]")) {
@@ -70,6 +141,29 @@ public final class HudState {
         }
         String line = "Sistema".equalsIgnoreCase(sender) ? message : (sender + ": " + message);
         pushLog(kind, line);
+    }
+
+    public void spawnFloatingText(float worldX, float worldY, float worldZ, String text, float r, float g, float b) {
+        if (text == null || text.isBlank() || !Float.isFinite(worldX) || !Float.isFinite(worldY) || !Float.isFinite(worldZ)) {
+            return;
+        }
+        if (floatingTexts.size() >= MAX_FLOATING_TEXTS) {
+            floatingTexts.remove(0);
+        }
+        floatingTexts.add(new FloatingText(
+                worldX,
+                worldY,
+                worldZ,
+                sanitizeAscii(text),
+                r,
+                g,
+                b,
+                DEFAULT_FLOATING_DURATION
+        ));
+    }
+
+    public List<FloatingText> floatingTexts() {
+        return floatingTexts;
     }
 
     public void triggerSkillCooldown(short skillId) {
@@ -117,6 +211,11 @@ public final class HudState {
         }
         if (bannerTimer > 0.0f) {
             bannerTimer = Math.max(0.0f, bannerTimer - deltaTime);
+        }
+        for (int i = floatingTexts.size() - 1; i >= 0; i--) {
+            if (floatingTexts.get(i).advanceAndCheckExpired(deltaTime)) {
+                floatingTexts.remove(i);
+            }
         }
     }
 

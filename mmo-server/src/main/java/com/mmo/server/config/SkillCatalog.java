@@ -8,6 +8,7 @@ import java.util.List;
 public record SkillCatalog(
         int schemaVersion,
         float awakenChanceOnKill,
+        float bossChestSkillChance,
         boolean guaranteeFirstAwaken,
         List<SkillDefinition> skills
 ) {
@@ -19,6 +20,9 @@ public record SkillCatalog(
         }
         if (!Float.isFinite(awakenChanceOnKill) || awakenChanceOnKill < 0.0f || awakenChanceOnKill > 1.0f) {
             throw new IllegalArgumentException("awakenChanceOnKill deve estar em [0, 1]");
+        }
+        if (!Float.isFinite(bossChestSkillChance) || bossChestSkillChance < 0.0f || bossChestSkillChance > 1.0f) {
+            throw new IllegalArgumentException("bossChestSkillChance deve estar em [0, 1]");
         }
         skills = skills == null ? List.of() : List.copyOf(skills);
         if (skills.isEmpty()) {

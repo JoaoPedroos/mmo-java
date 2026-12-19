@@ -168,4 +168,23 @@ class AutoCombatAndHudTest {
         hud.update(2.5f);
         assertFalse(hud.hasActiveBanner(), "Banner deve desaparecer apos 4 segundos");
     }
+
+    @Test
+    void shouldAnimateAndExpireFloatingDamagePopupsAndBossBanner() {
+        HudState hud = new HudState();
+        hud.spawnFloatingText(10.0f, 1.8f, -10.0f, "-105!", 1.0f, 0.86f, 0.22f);
+        assertEquals(1, hud.floatingTexts().size());
+
+        float startY = hud.floatingTexts().get(0).currentWorldY();
+        hud.update(0.5f);
+        assertEquals(1, hud.floatingTexts().size());
+        assertTrue(hud.floatingTexts().get(0).currentWorldY() > startY, "Numero de dano deve subir com o tempo");
+        assertTrue(hud.floatingTexts().get(0).alpha() < 1.0f);
+
+        hud.update(0.8f);
+        assertTrue(hud.floatingTexts().isEmpty(), "Numero flutuante deve expirar apos ~1.1s");
+
+        hud.recordServerMessage("Sistema", "[WORLD BOSS] Rei Goblin derrotado! Abra o Bau [E]!");
+        assertTrue(hud.hasActiveBanner(), "Aviso de World Boss deve ativar banner na HUD");
+    }
 }

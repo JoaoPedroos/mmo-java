@@ -152,6 +152,7 @@ public record WorldConfig(
             String displayName,
             EntityType entityType,
             EntityState initialState,
+            boolean boss,
             int level,
             int maxHp,
             float moveSpeed,

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "world": {
     "worldId": "starter_plains",
     "tickRateHz": 20,
@@ -61,6 +61,7 @@
       "displayName": "Goblin",
       "entityType": "MONSTER",
       "initialState": "ACTIVE",
+      "boss": false,
       "level": 2,
       "maxHp": 120,
       "moveSpeed": 3.2,
@@ -76,14 +77,7 @@
       "attackDamage": 12,
       "attackCooldownMs": 1500,
       "respawnSeconds": 20,
-      "aiStates": [
-        "IDLE",
-        "PATROL",
-        "CHASE",
-        "ATTACK",
-        "RETURN",
-        "DEAD"
-      ],
+      "aiStates": ["IDLE", "PATROL", "CHASE", "ATTACK", "RETURN", "DEAD"],
       "sealable": false,
       "sealRequirements": null,
       "visual": {
@@ -95,6 +89,40 @@
           "colorRgb": [0.25, 0.75, 0.25]
         }
       }
+    },
+    {
+      "templateId": "goblin_king_boss",
+      "displayName": "Rei Goblin",
+      "entityType": "MONSTER",
+      "initialState": "ACTIVE",
+      "boss": true,
+      "level": 10,
+      "maxHp": 520,
+      "moveSpeed": 2.8,
+      "chaseSpeed": 4.5,
+      "returnSpeed": 6.5,
+      "patrolRadius": 4.0,
+      "patrolPauseMinMs": 2000,
+      "patrolPauseMaxMs": 4000,
+      "waypointTolerance": 0.30,
+      "aggroRadius": 7.5,
+      "leashRadius": 18.0,
+      "attackRange": 2.4,
+      "attackDamage": 24,
+      "attackCooldownMs": 1400,
+      "respawnSeconds": 45,
+      "aiStates": ["IDLE", "PATROL", "CHASE", "ATTACK", "RETURN", "DEAD"],
+      "sealable": false,
+      "sealRequirements": null,
+      "visual": {
+        "assetPath": "mobs/goblin_scout.glb",
+        "placeholderBox": {
+          "width": 1.5,
+          "height": 2.5,
+          "depth": 1.5,
+          "colorRgb": [0.75, 0.18, 0.18]
+        }
+      }
     }
   ],
   "spawns": [
@@ -102,12 +130,31 @@
       "spawnId": "starter_goblin_01",
       "entityId": "00000000-0000-4000-8000-000000000101",
       "templateId": "goblin_scout",
-      "position": {
-        "x": 10.0,
-        "y": 0.0,
-        "z": -10.0,
-        "yaw": 0.0
-      }
+      "position": { "x": 10.0, "y": 0.0, "z": -10.0, "yaw": 0.0 }
+    },
+    {
+      "spawnId": "starter_goblin_02",
+      "entityId": "00000000-0000-4000-8000-000000000102",
+      "templateId": "goblin_scout",
+      "position": { "x": 16.0, "y": 0.0, "z": -3.0, "yaw": -1.2 }
+    },
+    {
+      "spawnId": "starter_goblin_03",
+      "entityId": "00000000-0000-4000-8000-000000000103",
+      "templateId": "goblin_scout",
+      "position": { "x": 12.0, "y": 0.0, "z": 9.0, "yaw": 2.1 }
+    },
+    {
+      "spawnId": "starter_goblin_04",
+      "entityId": "00000000-0000-4000-8000-000000000104",
+      "templateId": "goblin_scout",
+      "position": { "x": 21.0, "y": 0.0, "z": -12.0, "yaw": -0.6 }
+    },
+    {
+      "spawnId": "starter_world_boss_01",
+      "entityId": "00000000-0000-4000-8000-000000000199",
+      "templateId": "goblin_king_boss",
+      "position": { "x": 24.0, "y": 0.0, "z": -22.0, "yaw": -2.35 }
     }
   ],
   "worldObjects": [
@@ -118,12 +165,7 @@
       "displayName": "Ferreiro",
       "role": "BLACKSMITH",
       "sealable": false,
-      "position": {
-        "x": -4.0,
-        "y": 0.0,
-        "z": -4.0,
-        "yaw": 0.78
-      }
+      "position": { "x": -4.0, "y": 0.0, "z": -4.0, "yaw": 0.78 }
     },
     {
       "objectId": "starter_ore_01",
@@ -132,12 +174,7 @@
       "displayName": "Aco Sombrio",
       "role": "DARKSTEEL_ORE",
       "sealable": false,
-      "position": {
-        "x": -10.0,
-        "y": 0.0,
-        "z": -8.0,
-        "yaw": 0.0
-      }
+      "position": { "x": -10.0, "y": 0.0, "z": -8.0, "yaw": 0.0 }
     },
     {
       "objectId": "starter_ore_02",
@@ -146,12 +183,16 @@
       "displayName": "Aco Sombrio",
       "role": "DARKSTEEL_ORE",
       "sealable": false,
-      "position": {
-        "x": -6.0,
-        "y": 0.0,
-        "z": 8.0,
-        "yaw": 0.5
-      }
+      "position": { "x": -6.0, "y": 0.0, "z": 8.0, "yaw": 0.5 }
+    },
+    {
+      "objectId": "starter_ore_03",
+      "entityId": "00000000-0000-4000-8000-000000000303",
+      "entityType": "RESOURCE_NODE",
+      "displayName": "Aco Sombrio",
+      "role": "DARKSTEEL_ORE",
+      "sealable": false,
+      "position": { "x": -15.0, "y": 0.0, "z": 2.0, "yaw": 1.1 }
     }
   ]
 }

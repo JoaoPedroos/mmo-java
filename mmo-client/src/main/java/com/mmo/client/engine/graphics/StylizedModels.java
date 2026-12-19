@@ -32,10 +32,16 @@ public final class StylizedModels {
                 float z0 = gz * tileSize;
                 float z1 = z0 + tileSize;
 
+                float cx = x0 + (tileSize * 0.5f);
+                float cz = z0 + (tileSize * 0.5f);
                 boolean border = gx == -halfExtentTiles || gx == halfExtentTiles - 1
                         || gz == -halfExtentTiles || gz == halfExtentTiles - 1;
                 boolean crossPath = Math.abs(gx) <= 0 || Math.abs(gz) <= 0;
-                boolean spawnPlaza = Math.abs(gx) <= 1 && Math.abs(gz) <= 1;
+                float distVillageSq = ((cx + 1.0f) * (cx + 1.0f)) + ((cz + 1.0f) * (cz + 1.0f));
+                boolean villagePlaza = distVillageSq <= 7.2f * 7.2f;
+                float distBossSq = ((cx - 24.0f) * (cx - 24.0f)) + ((cz + 22.0f) * (cz + 22.0f));
+                boolean bossArena = distBossSq <= 8.5f * 8.5f;
+                boolean bossArenaRing = bossArena && distBossSq >= 6.8f * 6.8f;
                 boolean checker = ((gx + gz) & 1) == 0;
 
                 float r;
@@ -46,8 +52,18 @@ public final class StylizedModels {
                     r = 0.34f;
                     g = 0.36f;
                     bl = 0.39f;
-                } else if (spawnPlaza) {
-                    // Praca de pedra clara no ponto de spawn central (0,0)
+                } else if (bossArenaRing) {
+                    // Anel de pedra vulcanica avermelhada marcando a Arena do World Boss
+                    r = checker ? 0.52f : 0.44f;
+                    g = checker ? 0.20f : 0.17f;
+                    bl = checker ? 0.22f : 0.19f;
+                } else if (bossArena) {
+                    // Piso de ardosia sombria da Arena do Rei Goblin
+                    r = checker ? 0.30f : 0.26f;
+                    g = checker ? 0.28f : 0.24f;
+                    bl = checker ? 0.32f : 0.28f;
+                } else if (villagePlaza) {
+                    // Praca de pedra clara da Vila Inicial (Spawn + Ferreiro)
                     r = checker ? 0.72f : 0.67f;
                     g = checker ? 0.68f : 0.63f;
                     bl = checker ? 0.58f : 0.54f;
@@ -282,6 +298,63 @@ public final class StylizedModels {
         b.addBox(-0.34f, 0.68f, -0.14f, 0.22f, 0.54f, 0.22f, 0.48f, 0.32f, 0.94f);
         b.addBox(0.36f, 0.62f, 0.22f, 0.20f, 0.46f, 0.20f, 0.28f, 0.58f, 0.98f);
         b.addBox(-0.08f, 0.50f, 0.40f, 0.18f, 0.36f, 0.18f, 0.42f, 0.36f, 0.92f);
+        return b.build();
+    }
+
+    /**
+     * Bau do World Boss (RESOURCE_NODE dinamico): madeira nobre, faixas douradas e gema luminosa no topo.
+     */
+    public static MeshData createBossChestMesh() {
+        Builder b = new Builder(8 * 36);
+        // Corpo principal de madeira nobre
+        b.addBox(0.0f, 0.0f, 0.0f, 1.16f, 0.62f, 0.78f, 0.46f, 0.25f, 0.12f);
+        // Tampa levemente elevada
+        b.addBox(0.0f, 0.62f, 0.0f, 1.22f, 0.24f, 0.84f, 0.54f, 0.30f, 0.14f);
+        // Faixas de ouro nas laterais
+        b.addBox(-0.44f, 0.0f, 0.0f, 0.12f, 0.88f, 0.86f, 0.96f, 0.78f, 0.18f);
+        b.addBox(0.44f, 0.0f, 0.0f, 0.12f, 0.88f, 0.86f, 0.96f, 0.78f, 0.18f);
+        // Aro dourado da borda central
+        b.addBox(0.0f, 0.56f, 0.0f, 1.24f, 0.08f, 0.86f, 0.98f, 0.82f, 0.22f);
+        // Fechadura dourada frontal (+Z)
+        b.addBox(0.0f, 0.44f, 0.43f, 0.22f, 0.28f, 0.08f, 1.00f, 0.86f, 0.24f);
+        // Gema mitica brilhante flutuando levemente sobre a tampa
+        b.addBox(0.0f, 0.92f, 0.0f, 0.26f, 0.26f, 0.26f, 0.98f, 0.36f, 0.94f);
+        b.addBox(0.0f, 0.86f, 0.0f, 0.38f, 0.06f, 0.38f, 1.00f, 0.88f, 0.30f);
+        return b.build();
+    }
+
+    /**
+     * Arvore estilizada de fantasia em camadas (tronco + 3 niveis de copa verde-esmeralda).
+     */
+    public static MeshData createTreeMesh() {
+        Builder b = new Builder(5 * 36);
+        // Tronco
+        b.addBox(0.0f, 0.0f, 0.0f, 0.52f, 1.60f, 0.52f, 0.44f, 0.28f, 0.16f);
+        // Copa em 3 camadas
+        b.addBox(0.0f, 1.45f, 0.0f, 2.30f, 0.95f, 2.30f, 0.18f, 0.50f, 0.24f);
+        b.addBox(0.0f, 2.35f, 0.0f, 1.75f, 0.90f, 1.75f, 0.22f, 0.60f, 0.28f);
+        b.addBox(0.0f, 3.20f, 0.0f, 1.10f, 0.85f, 1.10f, 0.28f, 0.70f, 0.32f);
+        b.addBox(0.0f, 4.00f, 0.0f, 0.48f, 0.45f, 0.48f, 0.36f, 0.78f, 0.36f);
+        return b.build();
+    }
+
+    /**
+     * Forja de pedra com brasas incandescentes + bigorna de aco para a praca do Ferreiro.
+     */
+    public static MeshData createForgeAnvilMesh() {
+        Builder b = new Builder(7 * 36);
+        // Fornalha de pedra
+        b.addBox(-0.65f, 0.0f, 0.0f, 1.40f, 1.10f, 1.20f, 0.42f, 0.44f, 0.48f);
+        // Chamine
+        b.addBox(-0.65f, 1.10f, -0.20f, 0.75f, 1.35f, 0.70f, 0.36f, 0.38f, 0.42f);
+        // Brasas acesas
+        b.addBox(-0.65f, 0.78f, 0.30f, 0.85f, 0.34f, 0.58f, 0.98f, 0.44f, 0.12f);
+        b.addBox(-0.65f, 0.98f, 0.30f, 0.54f, 0.20f, 0.36f, 1.00f, 0.80f, 0.22f);
+        // Base da bigorna
+        b.addBox(0.95f, 0.0f, 0.15f, 0.65f, 0.45f, 0.55f, 0.40f, 0.26f, 0.14f);
+        // Corpo e topo da bigorna de ferro
+        b.addBox(0.95f, 0.45f, 0.15f, 0.45f, 0.28f, 0.36f, 0.28f, 0.30f, 0.35f);
+        b.addBox(0.95f, 0.73f, 0.15f, 0.96f, 0.24f, 0.44f, 0.38f, 0.42f, 0.48f);
         return b.build();
     }
 

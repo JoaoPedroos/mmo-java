@@ -34,9 +34,12 @@ public final class GameWorld {
 
     public static final int SUPPORTED_PROTOCOL_VERSION = 1;
     public static final short BASIC_ATTACK_SKILL_ID = 0;
+    public static final String ROLE_BOSS_CHEST = "BOSS_CHEST";
     private static final String SYSTEM_SENDER = "Sistema";
     private static final float POSITION_EPSILON_SQ = 1e-6f;
     private static final float TWO_PI = (float) (Math.PI * 2.0);
+    private static final int BOSS_CHEST_LIFETIME_TICKS = 1200; // 60s a 20 ticks/s
+    private static final float BOSS_CHEST_RANGE_SQ = 3.2f * 3.2f;
 
     private final WorldConfig config;
     private final SkillCatalog skillCatalog;
@@ -101,8 +104,9 @@ public final class GameWorld {
             return SkillCatalogLoader.loadDefault();
         } catch (IOException e) {
             return new SkillCatalog(
-                    1,
+                    2,
                     0.0f,
+                    0.22f,
                     false,
                     List.of(new SkillDefinition(
                             BASIC_ATTACK_SKILL_ID,
@@ -179,6 +183,18 @@ public final class GameWorld {
         drainCommands();
         updatePlayers();
         updateMobs();
+        updateDynamicWorldObjects();
+    }
+
+    private void updateDynamicWorldObjects() {
+        for (int i = worldObjects.size() - 1; i >= 0; i--) {
+            WorldObjectEntity obj = worldObjects.get(i);
+            if (obj.isTemporary() && obj.tickLifetimeExpired()) {
+                worldObjects.remove(i);
+                worldObjectsById.remove(obj.entityId());
+                broadcast(new Packet.EntityDespawn(obj.entityId()));
+            }
+        }
     }
 
     public int tickRateHz() {
@@ -227,6 +243,17 @@ public final class GameWorld {
 
     public WorldObjectEntity findWorldObjectById(UUID objectId) {
         return worldObjectsById.get(objectId);
+    }
+
+    public List<WorldObjectEntity> findWorldObjectsByRole(String role) {
+        List<WorldObjectEntity> matches = new ArrayList<>();
+        for (int i = 0; i < worldObjects.size(); i++) {
+            WorldObjectEntity obj = worldObjects.get(i);
+            if (obj.role().equals(role)) {
+                matches.add(obj);
+            }
+        }
+        return matches;
     }
 
     public int computePlayerTotalAttackDamage(PlayerEntity player) {
@@ -484,7 +511,9 @@ public final class GameWorld {
 
     private void rewardMobKill(PlayerEntity killer, MobEntity killedMob) {
         boolean leveledUp = killer.recordMobKill(economy.killsPerCombatLevel());
-        int oreDrop = economy.oreDropOnMobKill();
+        int oreDrop = killedMob.isBoss()
+                ? Math.max(3, economy.oreDropOnMobKill() * 3)
+                : economy.oreDropOnMobKill();
         if (oreDrop > 0) {
             killer.addOre(oreDrop);
         }
@@ -496,20 +525,71 @@ public final class GameWorld {
             sendSystemMessage(killer, killedMob.name() + " dropou +" + oreDrop + " Aco Sombrio (Total: " + killer.oreBalance() + ")");
         }
 
-        SkillDefinition awakened = tryAwakenSkillOnKill(killer);
-        if (awakened != null) {
-            int hotkey = killer.unlockedSkillCount();
-            sendSystemMessage(
-                    killer,
-                    "[DESPERTAR " + awakened.rarity() + "] Nova skill: " + awakened.displayName()
-                            + " (Tecla " + hotkey + ")"
-            );
+        if (killedMob.isBoss()) {
+            spawnBossChest(killedMob, killer);
+        } else if (skillCatalog.awakenChanceOnKill() > 0.0f || skillCatalog.guaranteeFirstAwaken()) {
+            SkillDefinition awakened = tryAwakenSkillOnKill(killer);
+            if (awakened != null) {
+                int hotkey = killer.unlockedSkillCount();
+                sendSystemMessage(
+                        killer,
+                        "[DESPERTAR " + awakened.rarity() + "] Nova skill: " + awakened.displayName()
+                                + " (Tecla " + hotkey + ")"
+                );
+            }
         }
 
         sendProgression(killer);
     }
 
+    private void spawnBossChest(MobEntity killedBoss, PlayerEntity killer) {
+        UUID chestId = UUID.randomUUID();
+        String chestName = "Bau do " + killedBoss.name();
+        if (chestName.length() > Packet.MAX_NAME_BYTES) {
+            chestName = "Bau do World Boss";
+        }
+        WorldObjectEntity chest = new WorldObjectEntity(
+                chestId,
+                "boss_chest_" + currentTick,
+                EntityType.RESOURCE_NODE,
+                chestName,
+                ROLE_BOSS_CHEST,
+                false,
+                bounds.clampX(killedBoss.x()),
+                groundY,
+                bounds.clampZ(killedBoss.z()),
+                0.0f,
+                BOSS_CHEST_LIFETIME_TICKS
+        );
+        worldObjects.add(chest);
+        worldObjectsById.put(chestId, chest);
+
+        broadcast(new Packet.EntitySpawn(
+                chest.entityId(),
+                chest.entityType(),
+                chest.displayName(),
+                chest.x(),
+                chest.y(),
+                chest.z(),
+                chest.yaw(),
+                chest.state()
+        ));
+        broadcast(new Packet.ChatMessage(
+                SYSTEM_SENDER,
+                "[WORLD BOSS] " + killedBoss.name() + " derrotado por " + killer.name()
+                        + "! Abra o Bau no chao [E]!"
+        ));
+    }
+
     private SkillDefinition tryAwakenSkillOnKill(PlayerEntity player) {
+        boolean guaranteedFirst = skillCatalog.guaranteeFirstAwaken() && player.unlockedSkillCount() == 1;
+        if (!guaranteedFirst && random.nextFloat() >= skillCatalog.awakenChanceOnKill()) {
+            return null;
+        }
+        return rollWeightedLockedSkill(player);
+    }
+
+    private SkillDefinition rollWeightedLockedSkill(PlayerEntity player) {
         List<SkillDefinition> allSkills = skillCatalog.skills();
         int totalWeight = 0;
         for (int i = 0; i < allSkills.size(); i++) {
@@ -519,11 +599,6 @@ public final class GameWorld {
             }
         }
         if (totalWeight <= 0) {
-            return null;
-        }
-
-        boolean guaranteedFirst = skillCatalog.guaranteeFirstAwaken() && player.unlockedSkillCount() == 1;
-        if (!guaranteedFirst && random.nextFloat() >= skillCatalog.awakenChanceOnKill()) {
             return null;
         }
 
@@ -560,7 +635,12 @@ public final class GameWorld {
         float dz = target.z() - player.z();
         float distSq = (dx * dx) + (dz * dz);
 
-        if (target.entityType() == EntityType.RESOURCE_NODE) {
+        if (target.entityType() == EntityType.RESOURCE_NODE && ROLE_BOSS_CHEST.equals(target.role())) {
+            if (distSq > BOSS_CHEST_RANGE_SQ) {
+                return;
+            }
+            handleBossChestOpen(player, target, dx, dz, distSq);
+        } else if (target.entityType() == EntityType.RESOURCE_NODE) {
             if (distSq > miningRangeSq) {
                 return;
             }
@@ -570,6 +650,84 @@ public final class GameWorld {
                 return;
             }
             handleBlacksmithRefine(player, dx, dz, distSq);
+        }
+    }
+
+    private void handleBossChestOpen(PlayerEntity player, WorldObjectEntity chest, float dx, float dz, float distSq) {
+        faceTarget(player, dx, dz, distSq);
+        player.setInteractCooldownTicks(refineCooldownTicks);
+
+        // Consome o bau atomicamente antes do sorteio para impedir abertura dupla/duplicacao
+        WorldObjectEntity removed = worldObjectsById.remove(chest.entityId());
+        if (removed == null) {
+            return;
+        }
+        worldObjects.remove(removed);
+        broadcast(new Packet.EntityDespawn(chest.entityId()));
+
+        float roll = random.nextFloat();
+        float skillChance = skillCatalog.bossChestSkillChance();
+
+        if (roll < skillChance) {
+            SkillDefinition awakened = rollWeightedLockedSkill(player);
+            if (awakened != null) {
+                player.addOre(5);
+                int hotkey = player.unlockedSkillCount();
+                sendProgression(player);
+                broadcast(new Packet.ChatMessage(
+                        SYSTEM_SENDER,
+                        "[DESPERTAR " + awakened.rarity() + "] " + player.name()
+                                + " abriu o Bau e despertou " + awakened.displayName()
+                                + " (Tecla " + hotkey + ") +5 Aco!"
+                ));
+            } else {
+                player.addOre(18);
+                sendProgression(player);
+                sendSystemMessage(
+                        player,
+                        "[BAU BOSS] Tomo de Skill repetido convertido em +18 Aco Sombrio (Total: "
+                                + player.oreBalance() + ")"
+                );
+            }
+        } else if (roll < skillChance + 0.34f) {
+            player.addOre(12);
+            sendProgression(player);
+            sendSystemMessage(
+                    player,
+                    "[BAU BOSS] Bolsa de Aco Sombrio! Voce ganhou +12 Aco Sombrio (Total: "
+                            + player.oreBalance() + ")"
+            );
+        } else if (roll < skillChance + 0.59f) {
+            if (player.weaponRefineLevel() < 5) {
+                int newLevel = player.weaponRefineLevel() + 1;
+                player.setWeaponRefineLevel(newLevel);
+                sendProgression(player);
+                sendSystemMessage(
+                        player,
+                        "[BAU BOSS] Pergaminho de Forja Abencoado! Arma evoluiu gratis para +" + newLevel
+                                + " (Dano: " + computePlayerTotalAttackDamage(player) + ")"
+                );
+            } else {
+                player.addOre(10);
+                sendProgression(player);
+                sendSystemMessage(
+                        player,
+                        "[BAU BOSS] Pergaminho convertido em +10 Aco Sombrio (Total: "
+                                + player.oreBalance() + ")"
+                );
+            }
+        } else {
+            boolean lvl1 = player.recordMobKill(economy.killsPerCombatLevel());
+            boolean lvl2 = player.recordMobKill(economy.killsPerCombatLevel());
+            player.addOre(6);
+            sendProgression(player);
+            sendSystemMessage(
+                    player,
+                    "[BAU BOSS] Essencia do Chefe! +2 Maestria de Combate e +6 Aco Sombrio!"
+            );
+            if (lvl1 || lvl2) {
+                sendSystemMessage(player, "Maestria de Combate subiu para Nv." + player.combatLevel() + "!");
+            }
         }
     }
 
@@ -925,6 +1083,12 @@ public final class GameWorld {
                     mob.state()
             ));
             broadcast(new Packet.EntityVitals(mob.entityId(), mob.hp(), mob.maxHp()));
+            if (mob.isBoss()) {
+                broadcast(new Packet.ChatMessage(
+                        SYSTEM_SENDER,
+                        "[WORLD BOSS] " + mob.name() + " reapareceu na Arena do Chefe!"
+                ));
+            }
         }
     }
 

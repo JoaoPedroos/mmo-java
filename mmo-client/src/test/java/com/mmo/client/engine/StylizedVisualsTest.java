@@ -85,9 +85,12 @@ class StylizedVisualsTest {
         MeshData goblin = StylizedModels.createGoblinMesh();
         MeshData npc = StylizedModels.createNpcMesh();
         MeshData oreVein = StylizedModels.createOreVeinMesh();
+        MeshData bossChest = StylizedModels.createBossChestMesh();
         MeshData pillar = StylizedModels.createRuinsPillarMesh();
+        MeshData tree = StylizedModels.createTreeMesh();
+        MeshData forge = StylizedModels.createForgeAnvilMesh();
 
-        for (MeshData mesh : List.of(terrain, shadow, localHero, remoteHero, goblin, npc, oreVein, pillar)) {
+        for (MeshData mesh : List.of(terrain, shadow, localHero, remoteHero, goblin, npc, oreVein, bossChest, pillar, tree, forge)) {
             assertEquals(MeshData.PrimitiveType.TRIANGLES, mesh.primitiveType());
             assertTrue(mesh.vertexCount() > 0);
             assertEquals(0, mesh.vertexCount() % 3);

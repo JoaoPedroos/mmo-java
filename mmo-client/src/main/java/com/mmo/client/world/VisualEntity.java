@@ -280,6 +280,16 @@ public final class VisualEntity {
         return localPlayer;
     }
 
+    public boolean isBoss() {
+        return entityType == EntityType.MONSTER
+                && (maxHp >= 400 || name.contains("Rei") || name.contains("Boss"));
+    }
+
+    public boolean isBossChest() {
+        return entityType == EntityType.RESOURCE_NODE
+                && (name.startsWith("Bau") || name.contains("Boss"));
+    }
+
     public float renderX() {
         return renderX;
     }

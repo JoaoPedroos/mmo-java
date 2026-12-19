@@ -88,6 +88,10 @@ public final class MobEntity {
         return template.sealable();
     }
 
+    public boolean isBoss() {
+        return template.boss();
+    }
+
     public EntityState state() {
         return state;
     }
