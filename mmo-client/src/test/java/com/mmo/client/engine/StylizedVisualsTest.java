@@ -35,13 +35,13 @@ class StylizedVisualsTest {
         assertEquals(OrbitalCamera.TOP_DOWN_YAW_RAD, camera.getYawRad(), 1e-2f);
         assertEquals(OrbitalCamera.TOP_DOWN_DEFAULT_DISTANCE, camera.getDistance(), 0.05f);
 
-        // No modo Top-Down, yaw continua travado mas pitch pode inclinar dentro dos limites (40..76 graus)
+        // No modo Top-Down, yaw (-45..+45) e pitch (40..76) ajustam com limites seguros
         camera.rotate(2.0f, 5.0f);
-        assertEquals(OrbitalCamera.TOP_DOWN_YAW_RAD, camera.getYawRad(), 1e-2f);
+        assertEquals(OrbitalCamera.TOP_DOWN_MAX_YAW_RAD, camera.getYawRad(), 1e-4f);
         assertEquals(OrbitalCamera.TOP_DOWN_MAX_PITCH_RAD, camera.getPitchRad(), 1e-4f);
 
-        camera.rotate(-2.0f, -5.0f);
-        assertEquals(OrbitalCamera.TOP_DOWN_YAW_RAD, camera.getYawRad(), 1e-2f);
+        camera.rotate(-5.0f, -5.0f);
+        assertEquals(OrbitalCamera.TOP_DOWN_MIN_YAW_RAD, camera.getYawRad(), 1e-4f);
         assertEquals(OrbitalCamera.TOP_DOWN_MIN_PITCH_RAD, camera.getPitchRad(), 1e-4f);
 
         // Zoom continua funcionando dentro dos limites do modo Top-Down

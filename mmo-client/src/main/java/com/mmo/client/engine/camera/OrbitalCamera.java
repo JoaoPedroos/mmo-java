@@ -26,6 +26,8 @@ public final class OrbitalCamera {
     public static final float TOP_DOWN_MIN_PITCH_RAD = (float) Math.toRadians(40.0);
     public static final float TOP_DOWN_MAX_PITCH_RAD = (float) Math.toRadians(76.0);
     public static final float TOP_DOWN_YAW_RAD = 0.0f;
+    public static final float TOP_DOWN_MIN_YAW_RAD = (float) Math.toRadians(-45.0);
+    public static final float TOP_DOWN_MAX_YAW_RAD = (float) Math.toRadians(45.0);
     public static final float TOP_DOWN_DEFAULT_DISTANCE = 15.5f;
     public static final float TOP_DOWN_MIN_DISTANCE = 9.0f;
     public static final float TOP_DOWN_MAX_DISTANCE = 25.0f;
@@ -53,7 +55,8 @@ public final class OrbitalCamera {
     private float freePitchRad = (float) Math.toRadians(28.0);
     private float freeDistance = 10.0f;
 
-    // Inclinacao e distancia configuraveis no modo top-down (dentro de limites seguros)
+    // Orientacao, inclinacao e distancia configuraveis no modo top-down (dentro de limites seguros)
+    private float topDownYawRad = TOP_DOWN_YAW_RAD;
     private float topDownPitchRad = TOP_DOWN_PITCH_RAD;
     private float topDownDistance = TOP_DOWN_DEFAULT_DISTANCE;
 
@@ -93,8 +96,10 @@ public final class OrbitalCamera {
             return;
         }
         if (mode == Mode.TOP_DOWN_ARCADE) {
-            // Modo arcade trava a rotacao lateral (yaw), mas permite inclinar cima/baixo dentro dos limites
+            // Modo arcade permite girar lateralmente (-45..+45) e inclinar cima/baixo (40..76) com limites
+            this.topDownYawRad = clamp(this.topDownYawRad + deltaYawRad, TOP_DOWN_MIN_YAW_RAD, TOP_DOWN_MAX_YAW_RAD);
             this.topDownPitchRad = clamp(this.topDownPitchRad + deltaPitchRad, TOP_DOWN_MIN_PITCH_RAD, TOP_DOWN_MAX_PITCH_RAD);
+            this.yawRad = this.topDownYawRad;
             this.pitchRad = this.topDownPitchRad;
             return;
         }
@@ -124,7 +129,7 @@ public final class OrbitalCamera {
         if (!Float.isFinite(deltaTime) || deltaTime <= 0.0f) {
             return;
         }
-        float desiredYaw = (mode == Mode.TOP_DOWN_ARCADE) ? TOP_DOWN_YAW_RAD : freeYawRad;
+        float desiredYaw = (mode == Mode.TOP_DOWN_ARCADE) ? topDownYawRad : freeYawRad;
         float desiredPitch = (mode == Mode.TOP_DOWN_ARCADE) ? topDownPitchRad : freePitchRad;
         float desiredDistance = (mode == Mode.TOP_DOWN_ARCADE) ? topDownDistance : freeDistance;
         float desiredFov = (mode == Mode.TOP_DOWN_ARCADE) ? TOP_DOWN_FOV_RAD : FREE_FOV_RAD;
