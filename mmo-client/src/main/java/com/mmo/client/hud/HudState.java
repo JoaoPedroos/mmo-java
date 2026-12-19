@@ -105,6 +105,26 @@ public final class HudState {
     private float healCooldownRemaining = 0.0f;
     private String bannerText = "";
     private float bannerTimer = 0.0f;
+    private String playerClassLabel = "APRENDIZ";
+    private boolean chatActive = false;
+    private String chatInputText = "";
+
+    public void setChatInput(boolean active, String text) {
+        this.chatActive = active;
+        this.chatInputText = text != null ? sanitizeAscii(text) : "";
+    }
+
+    public boolean isChatActive() {
+        return chatActive;
+    }
+
+    public String chatInputText() {
+        return chatInputText;
+    }
+
+    public String playerClassLabel() {
+        return playerClassLabel;
+    }
 
     public void pushLog(LogKind kind, String text) {
         if (kind == null || text == null || text.isBlank()) {
@@ -127,14 +147,18 @@ public final class HudState {
         if (message == null || message.isBlank()) {
             return;
         }
+        updateClassLabelFromMessage(message);
         LogKind kind;
         if (message.contains("[DESPERTAR") || message.contains("[WORLD BOSS]")) {
             kind = LogKind.AWAKEN;
         } else if (message.contains("[CURA]")) {
             triggerHealCooldown();
             kind = LogKind.BLACKSMITH;
-        } else if (message.contains("[BAU BOSS]") || message.contains("[FERREIRO]")) {
+        } else if (message.contains("[BAU BOSS]") || message.contains("[FERREIRO]")
+                || message.contains("[FORJA]") || message.contains("[MERCADO]")) {
             kind = LogKind.BLACKSMITH;
+        } else if (message.contains("[CLASSE]")) {
+            kind = LogKind.SYSTEM;
         } else if (message.contains("[MINERACAO]") || message.contains("Mineracao")) {
             kind = LogKind.MINING;
         } else if ("Sistema".equalsIgnoreCase(sender)) {
@@ -144,6 +168,26 @@ public final class HudState {
         }
         String line = "Sistema".equalsIgnoreCase(sender) ? message : (sender + ": " + message);
         pushLog(kind, line);
+    }
+
+    private void updateClassLabelFromMessage(String message) {
+        String marker = "[CLASSE] Agora voce e ";
+        int idx = message.indexOf(marker);
+        if (idx >= 0) {
+            int start = idx + marker.length();
+            int end = message.indexOf('!', start);
+            if (end > start) {
+                this.playerClassLabel = sanitizeAscii(message.substring(start, end)).toUpperCase(java.util.Locale.ROOT);
+            }
+            return;
+        }
+        String saveMarker = "[SAVE] ";
+        if (message.startsWith(saveMarker)) {
+            int nvIdx = message.indexOf(" Nv.");
+            if (nvIdx > saveMarker.length()) {
+                this.playerClassLabel = sanitizeAscii(message.substring(saveMarker.length(), nvIdx)).toUpperCase(java.util.Locale.ROOT);
+            }
+        }
     }
 
     public void triggerHealCooldown() {

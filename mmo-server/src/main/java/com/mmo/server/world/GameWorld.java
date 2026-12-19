@@ -40,6 +40,8 @@ public final class GameWorld {
     public static final String ROLE_BOSS_CHEST = "BOSS_CHEST";
     public static final int SELF_HEAL_AMOUNT = 80;
     public static final int SELF_HEAL_COOLDOWN_MS = 8000;
+    public static final int FORGE_ORE_COST = 8;
+    private static final int MAX_MARKET_PRICE = 10_000;
     private static final String SYSTEM_SENDER = "Sistema";
     private static final float POSITION_EPSILON_SQ = 1e-6f;
     private static final float TWO_PI = (float) (Math.PI * 2.0);
@@ -78,6 +80,8 @@ public final class GameWorld {
     private final Map<UUID, MobEntity> mobsById = new HashMap<>();
     private final List<WorldObjectEntity> worldObjects = new ArrayList<>();
     private final Map<UUID, WorldObjectEntity> worldObjectsById = new HashMap<>();
+    private final List<MarketListing> marketListings = new ArrayList<>();
+    private int nextMarketListingId = 1;
 
     private long currentTick = 0L;
 
@@ -281,8 +285,15 @@ public final class GameWorld {
         return matches;
     }
 
+    public List<MarketListing> marketListingsSnapshot() {
+        return List.copyOf(marketListings);
+    }
+
     public int computePlayerTotalAttackDamage(PlayerEntity player) {
-        return basePlayerAttackDamage + refineBonusDamage(player.weaponRefineLevel());
+        int raw = basePlayerAttackDamage
+                + refineBonusDamage(player.weaponRefineLevel())
+                + player.equippedForgedBonusAttack();
+        return Math.max(1, Math.round(raw * (1.0f + player.playerClass().damageBonusMultiplier())));
     }
 
     public static int refineBonusDamage(int refineLevel) {
@@ -402,7 +413,8 @@ public final class GameWorld {
         if (savedOpt.isPresent()) {
             sendSystemMessage(
                     player,
-                    "[SAVE] Personagem carregado! Nv." + player.combatLevel()
+                    "[SAVE] " + player.playerClass().displayName()
+                            + " Nv." + player.combatLevel()
                             + " | Arma +" + player.weaponRefineLevel()
                             + " | Aco:" + player.oreBalance()
                             + " | Skills:" + player.unlockedSkillCount()
@@ -492,7 +504,293 @@ public final class GameWorld {
         if (player == null || !player.isActive()) {
             return;
         }
+        String trimmed = chat.message().trim();
+        if (trimmed.startsWith("/")) {
+            handleSlashCommand(player, trimmed);
+            return;
+        }
         broadcast(new Packet.ChatMessage(player.name(), chat.message()));
+    }
+
+    private void handleSlashCommand(PlayerEntity player, String rawCommand) {
+        String[] parts = rawCommand.split("\\s+");
+        String cmd = parts[0].toLowerCase(java.util.Locale.ROOT);
+        switch (cmd) {
+            case "/ajuda", "/help" -> sendSystemMessage(
+                    player,
+                    "[COMANDOS] /classe <guerreiro|minerador|ferreiro|lendario> | /forjar | /equipar | /vender <preco> | /mercado | /comprar <id>"
+            );
+            case "/classe", "/class" -> handleClassCommand(player, parts.length >= 2 ? parts[1] : null);
+            case "/forjar", "/forge" -> handleForgeWeaponCommand(player);
+            case "/equipar", "/equip" -> handleEquipWeaponCommand(player);
+            case "/vender", "/sell" -> handleMarketSellCommand(player, parts.length >= 2 ? parts[1] : null);
+            case "/mercado", "/market" -> handleMarketListCommand(player);
+            case "/comprar", "/buy" -> handleMarketBuyCommand(player, parts.length >= 2 ? parts[1] : null);
+            default -> sendSystemMessage(player, "Comando desconhecido: " + cmd + ". Use /ajuda");
+        }
+    }
+
+    private void handleClassCommand(PlayerEntity player, String arg) {
+        if (arg == null) {
+            sendSystemMessage(
+                    player,
+                    "[CLASSE] Atual: " + player.playerClass().displayName()
+                            + " | Troque com /classe guerreiro|minerador|ferreiro|lendario"
+            );
+            return;
+        }
+        PlayerClass target = PlayerClass.parseCommandArg(arg);
+        if (target == null) {
+            sendSystemMessage(player, "[CLASSE] Opcoes: guerreiro, minerador, ferreiro, lendario");
+            return;
+        }
+        if (target == PlayerClass.FERREIRO && player.miningLevel() < 2 && player.oreBalance() < 6) {
+            sendSystemMessage(player, "[CLASSE] Ferreiro exige Mineracao Nv.2 ou 6 Aco Sombrio.");
+            return;
+        }
+        if (target == PlayerClass.FERREIRO_LENDARIO
+                && player.weaponRefineLevel() < 5
+                && !player.hasSkill((short) 5)) {
+            sendSystemMessage(player, "[CLASSE] Ferreiro Lendario (secreta) exige Arma +5 ou skill Mitica!");
+            return;
+        }
+
+        player.setPlayerClass(target);
+        broadcast(new Packet.EntityVitals(player.entityId(), player.hp(), player.maxHp()));
+        sendProgression(player);
+        sendSystemMessage(
+                player,
+                "[CLASSE] Agora voce e " + target.displayName()
+                        + "! (HP Max: " + player.maxHp()
+                        + " | Dano: " + computePlayerTotalAttackDamage(player) + ")"
+        );
+    }
+
+    private void handleForgeWeaponCommand(PlayerEntity player) {
+        if (!player.playerClass().canForgeWeapons()) {
+            sendSystemMessage(player, "[FORJA] Apenas Ferreiro ou Ferreiro Lendario podem usar /forjar!");
+            return;
+        }
+        if (player.oreBalance() < FORGE_ORE_COST) {
+            sendSystemMessage(
+                    player,
+                    "[FORJA] Precisa de " + FORGE_ORE_COST + " Aco Sombrio para forjar (voce tem "
+                            + player.oreBalance() + ")."
+            );
+            return;
+        }
+
+        player.spendOre(FORGE_ORE_COST);
+        boolean legendaryClass = player.playerClass() == PlayerClass.FERREIRO_LENDARIO;
+        float roll = random.nextFloat();
+
+        String rarity;
+        String weaponName;
+        int bonusAtk;
+        if (roll < (legendaryClass ? 0.10f : 0.04f)) {
+            rarity = "LENDARIA";
+            weaponName = "Espada de Pagma";
+            bonusAtk = 30;
+        } else if (roll < (legendaryClass ? 0.32f : 0.18f)) {
+            rarity = "EPICA";
+            weaponName = "Lamina de Aco Sombrio";
+            bonusAtk = 18;
+        } else if (roll < (legendaryClass ? 0.70f : 0.50f)) {
+            rarity = "RARA";
+            weaponName = "Machado Temperado";
+            bonusAtk = 10;
+        } else {
+            rarity = "COMUM";
+            weaponName = "Espada de Ferro";
+            bonusAtk = 4;
+        }
+
+        ForgedWeapon forged = new ForgedWeapon(
+                UUID.randomUUID(),
+                weaponName,
+                rarity,
+                bonusAtk,
+                player.name(),
+                true
+        );
+        player.setStashedForgedWeapon(forged);
+        sendProgression(player);
+
+        if ("LENDARIA".equals(rarity)) {
+            broadcast(new Packet.ChatMessage(
+                    SYSTEM_SENDER,
+                    "[DESPERTAR LENDARIO] " + player.name() + " forjou " + weaponName
+                            + " (+" + bonusAtk + " ATK)! Use /equipar ou /vender <preco>!"
+            ));
+        } else {
+            sendSystemMessage(
+                    player,
+                    "[FORJA] Forjou [" + rarity + "] " + weaponName + " (+" + bonusAtk
+                            + " ATK)! Use /equipar ou /vender <preco>"
+            );
+        }
+    }
+
+    private void handleEquipWeaponCommand(PlayerEntity player) {
+        ForgedWeapon stashed = player.takeStashedForgedWeapon();
+        if (stashed == null) {
+            sendSystemMessage(player, "[FORJA] Nenhuma arma forjada na mochila. Use /forjar ou /comprar <id>.");
+            return;
+        }
+        ForgedWeapon previous = player.equippedForgedWeapon();
+        player.setEquippedForgedWeapon(stashed);
+        if (previous != null) {
+            player.setStashedForgedWeapon(previous);
+        }
+        sendProgression(player);
+        sendSystemMessage(
+                player,
+                "[FORJA] Equipou [" + stashed.rarity() + "] " + stashed.name()
+                        + " (+" + stashed.bonusAttack() + " ATK | Dano Total: "
+                        + computePlayerTotalAttackDamage(player) + ")"
+        );
+    }
+
+    private void handleMarketSellCommand(PlayerEntity player, String priceArg) {
+        if (priceArg == null) {
+            sendSystemMessage(player, "[MERCADO] Use: /vender <preco_em_aco>");
+            return;
+        }
+        int price;
+        try {
+            price = Integer.parseInt(priceArg);
+        } catch (NumberFormatException e) {
+            sendSystemMessage(player, "[MERCADO] Preco invalido. Use um numero inteiro (ex: /vender 15).");
+            return;
+        }
+        if (price < 1 || price > MAX_MARKET_PRICE) {
+            sendSystemMessage(player, "[MERCADO] Preco deve estar entre 1 e " + MAX_MARKET_PRICE + " Aco Sombrio.");
+            return;
+        }
+
+        // Remove atomicamente da mochila antes de listar (anti-duplicacao)
+        ForgedWeapon toSell = player.takeStashedForgedWeapon();
+        if (toSell == null) {
+            sendSystemMessage(player, "[MERCADO] Voce nao tem arma forjada na mochila para vender (/forjar).");
+            return;
+        }
+
+        MarketListing listing = new MarketListing(
+                nextMarketListingId++,
+                player.entityId(),
+                player.name(),
+                toSell,
+                price
+        );
+        marketListings.add(listing);
+        sendProgression(player);
+
+        broadcast(new Packet.ChatMessage(
+                SYSTEM_SENDER,
+                "[MERCADO] #" + listing.listingId() + " [" + toSell.rarity() + "] " + toSell.name()
+                        + " (+" + toSell.bonusAttack() + " ATK) por " + price + " Aco (" + player.name()
+                        + ") -> /comprar " + listing.listingId()
+        ));
+    }
+
+    private void handleMarketListCommand(PlayerEntity player) {
+        if (marketListings.isEmpty()) {
+            sendSystemMessage(player, "[MERCADO] Nenhum item a venda. Ferreiros podem usar /forjar e /vender <preco>!");
+            return;
+        }
+        int limit = Math.min(5, marketListings.size());
+        for (int i = 0; i < limit; i++) {
+            MarketListing m = marketListings.get(i);
+            sendSystemMessage(
+                    player,
+                    "[MERCADO] #" + m.listingId() + " [" + m.weapon().rarity() + "] " + m.weapon().name()
+                            + " (+" + m.weapon().bonusAttack() + " ATK) | " + m.priceOre()
+                            + " Aco | Vend: " + m.sellerName()
+            );
+        }
+    }
+
+    private void handleMarketBuyCommand(PlayerEntity buyer, String idArg) {
+        if (idArg == null) {
+            sendSystemMessage(buyer, "[MERCADO] Use: /comprar <id>");
+            return;
+        }
+        int listingId;
+        try {
+            listingId = Integer.parseInt(idArg);
+        } catch (NumberFormatException e) {
+            sendSystemMessage(buyer, "[MERCADO] ID invalido.");
+            return;
+        }
+
+        int foundIdx = -1;
+        for (int i = 0; i < marketListings.size(); i++) {
+            if (marketListings.get(i).listingId() == listingId) {
+                foundIdx = i;
+                break;
+            }
+        }
+        if (foundIdx < 0) {
+            sendSystemMessage(buyer, "[MERCADO] Anuncio #" + listingId + " nao encontrado ou ja vendido.");
+            return;
+        }
+
+        MarketListing listing = marketListings.get(foundIdx);
+        if (buyer.entityId().equals(listing.sellerId())) {
+            sendSystemMessage(buyer, "[MERCADO] Voce nao pode comprar o proprio anuncio.");
+            return;
+        }
+        if (buyer.oreBalance() < listing.priceOre()) {
+            sendSystemMessage(
+                    buyer,
+                    "[MERCADO] Aco Sombrio insuficiente! Precisa de " + listing.priceOre()
+                            + " (voce tem " + buyer.oreBalance() + ")."
+            );
+            return;
+        }
+
+        // Execucao atomica: remove anuncio, debita comprador, entrega arma, credita vendedor
+        marketListings.remove(foundIdx);
+        buyer.spendOre(listing.priceOre());
+        ForgedWeapon previous = buyer.equippedForgedWeapon();
+        buyer.setEquippedForgedWeapon(listing.weapon());
+        if (previous != null) {
+            buyer.setStashedForgedWeapon(previous);
+        }
+        sendProgression(buyer);
+
+        PlayerEntity onlineSeller = playersById.get(listing.sellerId());
+        if (onlineSeller != null) {
+            onlineSeller.addOre(listing.priceOre());
+            sendProgression(onlineSeller);
+            sendSystemMessage(
+                    onlineSeller,
+                    "[MERCADO] Vendeu " + listing.weapon().name() + " para " + buyer.name()
+                            + "! +" + listing.priceOre() + " Aco Sombrio!"
+            );
+        } else {
+            // Credita vendedor offline diretamente no save persistido
+            Optional<PlayerSaveData> offlineSave = playerRepository.loadByName(listing.sellerName());
+            if (offlineSave.isPresent()) {
+                PlayerSaveData old = offlineSave.get();
+                PlayerSaveData credited = new PlayerSaveData(
+                        old.schemaVersion(), old.entityId(), old.weaponId(), old.name(),
+                        old.state(), old.sealable(), old.playerClass(),
+                        old.combatLevel(), old.combatKills(), old.miningLevel(), old.miningCount(),
+                        old.oreBalance() + listing.priceOre(),
+                        old.weaponRefineLevel(), old.equippedForgedWeapon(), old.stashedForgedWeapon(),
+                        old.unlockedSkillIds()
+                );
+                playerRepository.saveAsync(credited);
+            }
+        }
+
+        broadcast(new Packet.ChatMessage(
+                SYSTEM_SENDER,
+                "[MERCADO] " + buyer.name() + " comprou [" + listing.weapon().rarity() + "] "
+                        + listing.weapon().name() + " (+" + listing.weapon().bonusAttack() + " ATK) por "
+                        + listing.priceOre() + " Aco!"
+        ));
     }
 
     private void handleAttack(ServerCommand.Attack attack) {
@@ -815,7 +1113,7 @@ public final class GameWorld {
         faceTarget(player, dx, dz, distSq);
         player.setInteractCooldownTicks(miningCooldownTicks);
 
-        int yield = economy.baseOreYield() + (player.miningLevel() - 1);
+        int yield = economy.baseOreYield() + (player.miningLevel() - 1) + player.playerClass().bonusOreYield();
         boolean miningLeveledUp = player.recordMining(yield, economy.oresPerMiningLevel());
 
         sendProgression(player);
@@ -848,7 +1146,9 @@ public final class GameWorld {
         player.setInteractCooldownTicks(refineCooldownTicks);
 
         int nextLevel = currentLevel + 1;
-        float successChance = refineSuccessChance(nextLevel);
+        float baseChance = refineSuccessChance(nextLevel);
+        float maxCap = (nextLevel >= 5) ? 0.95f : 1.0f;
+        float successChance = Math.min(maxCap, baseChance + player.playerClass().refineSuccessBonus());
         float roll = random.nextFloat();
 
         if (roll < successChance) {

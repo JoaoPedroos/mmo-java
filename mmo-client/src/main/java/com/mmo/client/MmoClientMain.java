@@ -137,6 +137,16 @@ public final class MmoClientMain {
                 float deltaTime = (float) Math.min(now - lastTime, 0.1);
                 lastTime = now;
 
+                hudState.setChatInput(window.isChatInputActive(), window.chatInputText());
+                String submittedChat = window.consumeSubmittedChat();
+                if (submittedChat != null) {
+                    if (tcpClient != null && tcpClient.isConnected()) {
+                        tcpClient.send(new Packet.ChatMessage(playerName, submittedChat));
+                    } else {
+                        hudState.pushLog(HudState.LogKind.SYSTEM, "Conecte ao servidor para usar chat/comandos.");
+                    }
+                }
+
                 if (window.consumeAutoCombatToggle()) {
                     boolean active = autoCombat.toggle();
                     String msg = active

@@ -83,7 +83,7 @@ public final class HudRenderer implements AutoCloseable {
         if (viewProjection != null) {
             drawFloatingDamageTexts(screenWidth, screenHeight, hudState, viewProjection);
         }
-        drawCharacterStatusCard(playerName, connected, worldState);
+        drawCharacterStatusCard(playerName, connected, worldState, hudState);
         drawMinimapAndControls(screenWidth, worldState);
         drawTopCenterContext(screenWidth, worldState, hudState);
         drawEventLogPanel(screenHeight, hudState);
@@ -119,11 +119,11 @@ public final class HudRenderer implements AutoCloseable {
         }
     }
 
-    private void drawCharacterStatusCard(String playerName, boolean connected, ClientWorldState worldState) {
+    private void drawCharacterStatusCard(String playerName, boolean connected, ClientWorldState worldState, HudState hudState) {
         float x = 18f;
         float y = 18f;
-        float w = 336f;
-        float h = 132f;
+        float w = 348f;
+        float h = 148f;
 
         drawPanel(x, y, w, h, 0.07f, 0.09f, 0.14f, 0.84f, 0.86f, 0.72f, 0.32f, 0.90f);
 
@@ -135,11 +135,20 @@ public final class HudRenderer implements AutoCloseable {
         String header = connected
                 ? safeName + "   NV." + combatLv
                 : safeName + " (OFFLINE)";
-        drawText(x + 14f, y + 12f, 2.0f, header, 0.98f, 0.94f, 0.80f, 1.0f);
+        drawText(x + 14f, y + 10f, 1.95f, header, 0.98f, 0.94f, 0.80f, 1.0f);
+
+        // Badge da Classe evoluivel (estilo Overgeared)
+        String cls = hudState.playerClassLabel();
+        boolean isLegendary = cls.contains("LENDARIO");
+        drawText(x + 14f, y + 32f, 1.45f, "CLASSE: " + cls,
+                isLegendary ? 1.0f : 0.56f,
+                isLegendary ? 0.82f : 0.90f,
+                isLegendary ? 0.22f : 1.0f,
+                1.0f);
 
         // Barra de HP
         float barX = x + 14f;
-        float barY = y + 40f;
+        float barY = y + 52f;
         float barW = w - 28f;
         float barH = 22f;
         float hpRatio = (local != null && local.hasVitals()) ? local.hpRatio() : 1.0f;
@@ -154,14 +163,14 @@ public final class HudRenderer implements AutoCloseable {
         // Arma & Dano
         int refineLv = prog != null ? prog.weaponRefineLevel() : 0;
         int dmg = prog != null ? prog.totalAttackDamage() : 25;
-        drawText(x + 14f, y + 74f, 1.65f, "ARMA +" + refineLv + "   DANO BASE: " + dmg, 0.96f, 0.80f, 0.34f, 1.0f);
+        drawText(x + 14f, y + 86f, 1.65f, "ARMA +" + refineLv + "   DANO TOTAL: " + dmg, 0.96f, 0.80f, 0.34f, 1.0f);
 
         // Aco Sombrio & Mineracao
         int ore = prog != null ? prog.oreBalance() : 0;
         int minLv = prog != null ? prog.miningLevel() : 1;
-        drawRect(x + 14f, y + 101f, 12f, 12f, 0.44f, 0.48f, 0.98f, 1.0f);
-        drawBorder(x + 14f, y + 101f, 12f, 12f, 1f, 0.85f, 0.88f, 1.0f, 0.9f);
-        drawText(x + 32f, y + 101f, 1.65f, "ACO: " + ore + "   MINER. NV." + minLv, 0.78f, 0.84f, 1.0f, 1.0f);
+        drawRect(x + 14f, y + 114f, 12f, 12f, 0.44f, 0.48f, 0.98f, 1.0f);
+        drawBorder(x + 14f, y + 114f, 12f, 12f, 1f, 0.85f, 0.88f, 1.0f, 0.9f);
+        drawText(x + 32f, y + 114f, 1.65f, "ACO: " + ore + "   MINER. NV." + minLv, 0.78f, 0.84f, 1.0f, 1.0f);
     }
 
     private void drawMinimapAndControls(int screenWidth, ClientWorldState worldState) {
@@ -233,14 +242,15 @@ public final class HudRenderer implements AutoCloseable {
 
         // Painel compacto de controles logo abaixo do minimapa
         float cy = y + mapH + 8f;
-        float ch = 122f;
+        float ch = 138f;
         drawPanel(x, cy, mapW, ch, 0.06f, 0.08f, 0.12f, 0.74f, 0.42f, 0.48f, 0.58f, 0.72f);
         drawText(x + 10f, cy + 8f, 1.30f, "WASD     : MOVER", 0.88f, 0.92f, 0.96f, 0.95f);
         drawText(x + 10f, cy + 25f, 1.30f, "1-6/ESP  : SKILLS", 0.88f, 0.92f, 0.96f, 0.95f);
         drawText(x + 10f, cy + 42f, 1.30f, "Q        : POCAO CURA", 0.38f, 0.96f, 0.58f, 0.98f);
         drawText(x + 10f, cy + 59f, 1.30f, "E        : BAU/MIN/FER", 0.98f, 0.88f, 0.44f, 0.98f);
         drawText(x + 10f, cy + 76f, 1.30f, "B        : AUTO-COMBATE", 0.46f, 0.95f, 0.58f, 0.98f);
-        drawText(x + 10f, cy + 93f, 1.30f, "V / B.DIR: CAMERA", 0.88f, 0.92f, 0.96f, 0.95f);
+        drawText(x + 10f, cy + 93f, 1.30f, "ENTER    : CHAT / CMD", 0.98f, 0.84f, 0.36f, 0.98f);
+        drawText(x + 10f, cy + 110f, 1.30f, "V / B.DIR: CAMERA", 0.88f, 0.92f, 0.96f, 0.95f);
     }
 
     private static float mapCoord(float origin, float mapSize, float worldCoord) {
@@ -344,6 +354,21 @@ public final class HudRenderer implements AutoCloseable {
         float h = 148f;
         float x = 18f;
         float y = screenHeight - h - 18f;
+
+        // Barra interativa de Chat / Comandos ([Enter]) logo acima do log
+        float chatH = 28f;
+        float chatY = y - chatH - 6f;
+        if (hudState.isChatActive()) {
+            drawPanel(x, chatY, w, chatH, 0.10f, 0.12f, 0.18f, 0.94f, 0.98f, 0.80f, 0.24f, 1.0f);
+            String typed = hudState.chatInputText();
+            if (typed.length() > 48) {
+                typed = typed.substring(typed.length() - 48);
+            }
+            drawText(x + 10f, chatY + 8f, 1.45f, "> " + typed + "_", 1.0f, 0.98f, 0.86f, 1.0f);
+        } else {
+            drawPanel(x, chatY, w, chatH, 0.05f, 0.07f, 0.10f, 0.62f, 0.32f, 0.38f, 0.48f, 0.65f);
+            drawText(x + 10f, chatY + 8f, 1.30f, "[ENTER] Chat / Comandos (/classe /forjar /mercado)", 0.72f, 0.78f, 0.88f, 0.85f);
+        }
 
         drawPanel(x, y, w, h, 0.05f, 0.07f, 0.10f, 0.74f, 0.36f, 0.42f, 0.54f, 0.75f);
         drawText(x + 10f, y + 8f, 1.45f, "EVENTOS & COMBATE", 0.78f, 0.84f, 0.92f, 0.90f);

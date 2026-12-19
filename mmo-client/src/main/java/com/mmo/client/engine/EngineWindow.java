@@ -12,6 +12,7 @@ public final class EngineWindow implements AutoCloseable {
 
     private static final float MOUSE_SENSITIVITY = 0.006f;
     private static final float ZOOM_SPEED = 1.2f;
+    private static final int MAX_CHAT_INPUT_CHARS = 80;
 
     private final long handle;
     private final GLFWErrorCallback errorCallback;
@@ -23,6 +24,10 @@ public final class EngineWindow implements AutoCloseable {
     private double lastMouseY;
     private boolean firstMouseSample = true;
     private boolean autoCombatTogglePending = false;
+
+    private boolean chatInputActive = false;
+    private final StringBuilder chatBuffer = new StringBuilder(MAX_CHAT_INPUT_CHARS);
+    private String pendingChatSubmit = null;
 
     public EngineWindow(int width, int height, String title, OrbitalCamera camera) {
         this.width = width;
@@ -80,6 +85,20 @@ public final class EngineWindow implements AutoCloseable {
         return false;
     }
 
+    public boolean isChatInputActive() {
+        return chatInputActive;
+    }
+
+    public String chatInputText() {
+        return chatBuffer.toString();
+    }
+
+    public String consumeSubmittedChat() {
+        String submitted = pendingChatSubmit;
+        pendingChatSubmit = null;
+        return submitted;
+    }
+
     private void setupCallbacks(OrbitalCamera camera) {
         glfwSetFramebufferSizeCallback(handle, (win, w, h) -> {
             if (w > 0 && h > 0) {
@@ -90,9 +109,40 @@ public final class EngineWindow implements AutoCloseable {
             }
         });
 
+        glfwSetCharCallback(handle, (win, codepoint) -> {
+            if (!chatInputActive || chatBuffer.length() >= MAX_CHAT_INPUT_CHARS) {
+                return;
+            }
+            if (codepoint >= 32 && codepoint <= 255) {
+                chatBuffer.append((char) codepoint);
+            }
+        });
+
         glfwSetKeyCallback(handle, (win, key, scancode, action, mods) -> {
+            if (chatInputActive) {
+                if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
+                    chatInputActive = false;
+                    chatBuffer.setLength(0);
+                } else if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && action == GLFW_PRESS) {
+                    String text = chatBuffer.toString().trim();
+                    if (!text.isEmpty()) {
+                        pendingChatSubmit = text;
+                    }
+                    chatInputActive = false;
+                    chatBuffer.setLength(0);
+                } else if (key == GLFW_KEY_BACKSPACE && (action == GLFW_PRESS || action == GLFW_REPEAT)) {
+                    if (!chatBuffer.isEmpty()) {
+                        chatBuffer.deleteCharAt(chatBuffer.length() - 1);
+                    }
+                }
+                return;
+            }
+
             if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
                 glfwSetWindowShouldClose(win, true);
+            } else if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && action == GLFW_PRESS) {
+                chatInputActive = true;
+                chatBuffer.setLength(0);
             } else if (key == GLFW_KEY_V && action == GLFW_PRESS) {
                 OrbitalCamera.Mode activeMode = camera.toggleMode();
                 System.out.println("[mmo-client] Camera alternada para: " + activeMode);
@@ -136,6 +186,9 @@ public final class EngineWindow implements AutoCloseable {
     }
 
     public boolean isKeyPressed(int glfwKey) {
+        if (chatInputActive) {
+            return false;
+        }
         return glfwGetKey(handle, glfwKey) == GLFW_PRESS;
     }
 

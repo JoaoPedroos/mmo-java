@@ -50,6 +50,9 @@ public final class PlayerEntity {
     private int miningCount = 0;
     private int oreBalance = 0;
     private int weaponRefineLevel = 0;
+    private PlayerClass playerClass = PlayerClass.APRENDIZ;
+    private ForgedWeapon equippedForgedWeapon;
+    private ForgedWeapon stashedForgedWeapon;
 
     public PlayerEntity(
             UUID entityId,
@@ -103,6 +106,7 @@ public final class PlayerEntity {
         if (save == null) {
             return;
         }
+        this.playerClass = save.playerClass() != null ? save.playerClass() : PlayerClass.APRENDIZ;
         this.combatLevel = Math.max(1, save.combatLevel());
         this.combatKills = Math.max(0, save.combatKills());
         this.level = this.combatLevel;
@@ -110,8 +114,9 @@ public final class PlayerEntity {
         this.miningCount = Math.max(0, save.miningCount());
         this.oreBalance = Math.max(0, save.oreBalance());
         this.weaponRefineLevel = Math.max(0, save.weaponRefineLevel());
-        this.maxHp = baseMaxHp + ((this.combatLevel - 1) * HP_PER_COMBAT_LEVEL);
-        this.hp = this.maxHp;
+        this.equippedForgedWeapon = save.equippedForgedWeapon();
+        this.stashedForgedWeapon = save.stashedForgedWeapon();
+        recalculateMaxHp(true);
 
         for (Short skillId : save.unlockedSkillIds()) {
             if (skillId != null) {
@@ -128,14 +133,67 @@ public final class PlayerEntity {
                 name,
                 state,
                 sealable,
+                playerClass,
                 combatLevel,
                 combatKills,
                 miningLevel,
                 miningCount,
                 oreBalance,
                 weaponRefineLevel,
+                equippedForgedWeapon,
+                stashedForgedWeapon,
                 unlockedSkillIdsSnapshot()
         );
+    }
+
+    public PlayerClass playerClass() {
+        return playerClass;
+    }
+
+    public void setPlayerClass(PlayerClass newClass) {
+        this.playerClass = Objects.requireNonNull(newClass, "newClass");
+        recalculateMaxHp(false);
+    }
+
+    public ForgedWeapon equippedForgedWeapon() {
+        return equippedForgedWeapon;
+    }
+
+    public void setEquippedForgedWeapon(ForgedWeapon weapon) {
+        this.equippedForgedWeapon = weapon;
+    }
+
+    public ForgedWeapon stashedForgedWeapon() {
+        return stashedForgedWeapon;
+    }
+
+    public void setStashedForgedWeapon(ForgedWeapon weapon) {
+        this.stashedForgedWeapon = weapon;
+    }
+
+    public ForgedWeapon takeStashedForgedWeapon() {
+        ForgedWeapon taken = this.stashedForgedWeapon;
+        this.stashedForgedWeapon = null;
+        return taken;
+    }
+
+    public int equippedForgedBonusAttack() {
+        return equippedForgedWeapon != null ? equippedForgedWeapon.bonusAttack() : 0;
+    }
+
+    private void recalculateMaxHp(boolean fullHeal) {
+        int oldMax = this.maxHp;
+        this.maxHp = baseMaxHp + ((this.combatLevel - 1) * HP_PER_COMBAT_LEVEL) + this.playerClass.bonusMaxHp();
+        if (fullHeal) {
+            this.hp = this.maxHp;
+        } else if (isAlive()) {
+            int diff = this.maxHp - oldMax;
+            if (diff > 0) {
+                this.hp = Math.min(this.maxHp, this.hp + diff);
+            } else {
+                this.hp = Math.min(this.maxHp, this.hp);
+            }
+        }
     }
 
     public UUID entityId() {
@@ -313,14 +371,9 @@ public final class PlayerEntity {
         this.combatKills++;
         int newLevel = 1 + (this.combatKills / Math.max(1, killsPerLevel));
         if (newLevel > this.combatLevel) {
-            int gainedLevels = newLevel - this.combatLevel;
             this.combatLevel = newLevel;
             this.level = newLevel;
-            int bonusHp = gainedLevels * HP_PER_COMBAT_LEVEL;
-            this.maxHp += bonusHp;
-            if (isAlive()) {
-                this.hp = Math.min(this.maxHp, this.hp + bonusHp);
-            }
+            recalculateMaxHp(false);
             return true;
         }
         return false;

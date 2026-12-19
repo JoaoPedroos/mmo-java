@@ -214,4 +214,20 @@ class AutoCombatAndHudTest {
         assertTrue(hud.isHealReady());
         assertNotNull(auto.computeHealRequest(world, hud));
     }
+
+    @Test
+    void shouldTrackPlayerClassBadgeAndChatInputState() {
+        HudState hud = new HudState();
+        assertEquals("APRENDIZ", hud.playerClassLabel());
+
+        hud.recordServerMessage("Sistema", "[CLASSE] Agora voce e Ferreiro Lendario! (HP Max: 250)");
+        assertEquals("FERREIRO LENDARIO", hud.playerClassLabel());
+
+        hud.recordServerMessage("Sistema", "[SAVE] Guerreiro Nv.3 | Arma +2 | Aco:10 | Skills:2");
+        assertEquals("GUERREIRO", hud.playerClassLabel());
+
+        hud.setChatInput(true, "/forjar ação");
+        assertTrue(hud.isChatActive());
+        assertEquals("/forjar acao", hud.chatInputText());
+    }
 }

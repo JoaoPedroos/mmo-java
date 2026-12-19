@@ -1,8 +1,8 @@
 # Quadro da Sprint - mmo-java
 
 ## Sprint Ativa
-- **Sprint:** Sprint 9 - Persistencia Assincrona de Personagens, Cura `[Q]`, Regeneracao na Vila & Minimapa MMORPG Ao Vivo — **CONCLUIDA / APROVADA**
-- **Objetivo:** Garantir que o progresso do jogador (`UUID` global, arma `+N`, Aco Sombrio, Maestrias e Skills despertadas) sobreviva a reinicios do servidor via persistencia JSON assincrona/atomica fora do loop de 20Hz (bloqueando entidades `SEALED`/`BANNED`), adicionar **Pocao de Cura `[Q]`** (+80 HP, 8s cooldown, integrada ao Auto-Combate `[B]`), **regeneracao rapida na Vila Segura**, **HP maximo escalando com Maestria de Combate** e um **Minimapa 2D ao vivo** no canto superior direito da HUD.
+- **Sprint:** Sprint 10 - Chat In-Game (`[Enter]`), Classes Evoluiveis (Overgeared), Forja de Armas & Mercado Global de Aco Sombrio — **CONCLUIDA / APROVADA**
+- **Objetivo:** Habilitar chat interativo digitavel dentro da janela OpenGL (`[Enter]`), sistema autoritativo de **Classes** (`Aprendiz`, `Guerreiro`, `Minerador`, `Ferreiro` e classe secreta `Ferreiro Lendario`), **Forja de Armas** com `UUID` unico (`sealable=true`) e raridades `COMUM`..`LENDARIA`, e **Mercado Global atomico** entre jogadores usando Aco Sombrio (com anti-duplicacao, anti-self-buy e credito automatico mesmo para vendedores offline).
 
 ## Historico de Sprints Concluidas
 - **[Sprint 1 & 2]** Monorepo Gradle, `mmo-shared` inicial e `mmo-client` OpenGL 3.3 com camera orbital concluidos.
@@ -13,4 +13,5 @@
 - **[Sprint 7 - APROVADA]** HUD 2D in-game em OpenGL 3.3 (`lwjgl-stb`), hotbar `1..6` com raridade/cooldowns, log/banner de Despertar e Combate Automatico (`B`) subordinado ao servidor (92/92 testes, commit `5bb6b50`).
 - **[Sprint 7.5 - APROVADA]** Carregador glTF 2.0 `.glb` puro em Java + textura `STBImage` e modelo 3D real do Goblin otimizado (94/94 testes, commit `1edd84b`).
 - **[Sprint 8 - APROVADA]** World Boss `Rei Goblin`, Bau do World Boss (`[E]`) com 22% chance de Despertar Skill entre outros saques + anti-duplicacao, Vila Inicial/Arena do Boss, 4 Goblins, 3 veios e numeros de dano flutuantes 3D->2D (96/96 testes, commit `8a821d6`).
-- **[Sprint 9 - APROVADA]** Persistencia JSON assincrona/atomica (`UUID` + `EntityState`), Pocao de Cura `[Q]` (+ Auto-Cura no `[B]`), regeneracao na Vila Segura, HP escalando por Maestria de Combate e Minimapa MMORPG ao vivo (100/100 testes).
+- **[Sprint 9 - APROVADA]** Persistencia JSON assincrona/atomica (`UUID` + `EntityState`), Pocao de Cura `[Q]` (+ Auto-Cura no `[B]`), regeneracao na Vila Segura, HP escalando por Maestria de Combate e Minimapa MMORPG ao vivo (100/100 testes, commit `d3c0125`).
+- **[Sprint 10 - APROVADA]** Chat in-game `[Enter]`, Classes evoluiveis (`Guerreiro`, `Minerador`, `Ferreiro`, `Ferreiro Lendario`), Forja de Armas (`UUID` + raridades) e Mercado atomico de Aco Sombrio entre jogadores (104/104 testes).
