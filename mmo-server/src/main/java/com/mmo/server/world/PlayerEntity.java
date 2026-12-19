@@ -26,6 +26,7 @@ public final class PlayerEntity {
     private boolean hasPendingMove;
     private float pendingTargetX;
     private float pendingTargetZ;
+    private int attackCooldownTicks;
 
     public PlayerEntity(
             UUID entityId,
@@ -101,6 +102,32 @@ public final class PlayerEntity {
         return maxHp;
     }
 
+    public boolean isAlive() {
+        return hp > 0;
+    }
+
+    public void setHp(int hp) {
+        this.hp = Math.max(0, Math.min(maxHp, hp));
+    }
+
+    public void restoreFullHp() {
+        this.hp = maxHp;
+    }
+
+    public int attackCooldownTicks() {
+        return attackCooldownTicks;
+    }
+
+    public void setAttackCooldownTicks(int ticks) {
+        this.attackCooldownTicks = Math.max(0, ticks);
+    }
+
+    public void decrementAttackCooldown() {
+        if (attackCooldownTicks > 0) {
+            attackCooldownTicks--;
+        }
+    }
+
     public float x() {
         return x;
     }
@@ -121,6 +148,10 @@ public final class PlayerEntity {
         this.x = x;
         this.y = y;
         this.z = z;
+        this.yaw = yaw;
+    }
+
+    public void setYaw(float yaw) {
         this.yaw = yaw;
     }
 

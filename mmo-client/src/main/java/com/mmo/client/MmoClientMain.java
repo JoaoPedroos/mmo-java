@@ -23,6 +23,10 @@ public final class MmoClientMain {
     private static final float PLAYER_SPEED = 7.0f;
     private static final float INPUT_SEND_INTERVAL = 0.05f; // 20 Hz alinhado ao tick do servidor
     private static final float MOVE_LOOKAHEAD = PLAYER_SPEED * INPUT_SEND_INTERVAL * 1.5f;
+    private static final float ATTACK_INPUT_INTERVAL = 0.15f;
+    private static final float CLIENT_TARGET_SCAN_RANGE = 3.5f; // Servidor valida estritamente attackRange (2.6 u)
+    private static final float HP_BAR_BG_WIDTH = 1.24f;
+    private static final float HP_BAR_FILL_WIDTH = 1.16f;
 
     public static void main(String[] args) {
         String host = args.length >= 1 ? args[0] : MmoTcpClient.DEFAULT_HOST;
@@ -38,8 +42,8 @@ public final class MmoClientMain {
         MmoTcpClient tcpClient = tryConnect(host, port, playerName);
 
         String baseTitle = tcpClient != null
-                ? "MMO Engine 3D - Sprint 4 (" + playerName + " @ " + host + ":" + port + ")"
-                : "MMO Engine 3D - Sprint 4 (Preview Offline)";
+                ? "MMO Engine 3D - Sprint 5 (" + playerName + " @ " + host + ":" + port + ")"
+                : "MMO Engine 3D - Sprint 5 (Preview Offline)";
 
         try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode()), camera);
              ShaderProgram shader = ShaderProgram.createStylizedToonShader();
@@ -49,7 +53,10 @@ public final class MmoClientMain {
              Mesh goblinMesh = new Mesh(StylizedModels.createGoblinMesh());
              Mesh npcMesh = new Mesh(StylizedModels.createNpcMesh());
              Mesh pillarMesh = new Mesh(StylizedModels.createRuinsPillarMesh());
-             Mesh shadowMesh = new Mesh(StylizedModels.createContactShadow(0.62f))) {
+             Mesh shadowMesh = new Mesh(StylizedModels.createContactShadow(0.62f));
+             Mesh hpBarBgMesh = new Mesh(StylizedModels.createHealthBarBackground(HP_BAR_BG_WIDTH, 0.16f));
+             Mesh hpBarPlayerFillMesh = new Mesh(StylizedModels.createHealthBarFill(HP_BAR_FILL_WIDTH, 0.10f, 0.22f, 0.85f, 0.36f));
+             Mesh hpBarMonsterFillMesh = new Mesh(StylizedModels.createHealthBarFill(HP_BAR_FILL_WIDTH, 0.10f, 0.92f, 0.22f, 0.20f))) {
 
             Vector3f offlinePlayerPos = new Vector3f(0f, 0f, 0f);
             float offlineYaw = 0.0f;
@@ -64,6 +71,7 @@ public final class MmoClientMain {
             Matrix4f identityModel = new Matrix4f();
             Matrix4f entityModel = new Matrix4f();
             Matrix4f shadowModel = new Matrix4f();
+            Matrix4f barModel = new Matrix4f();
             Matrix4f[] pillarModels = {
                     new Matrix4f().translate(6f, 0f, -6f),
                     new Matrix4f().translate(-8f, 0f, -5f),
@@ -72,10 +80,11 @@ public final class MmoClientMain {
 
             OrbitalCamera.Mode lastDisplayedMode = camera.getMode();
             float inputSendTimer = 0.0f;
+            float attackSendTimer = ATTACK_INPUT_INTERVAL;
             boolean disconnectLogged = false;
             double lastTime = glfwGetTime();
 
-            System.out.println("[mmo-client] Controles: WASD mover | Botao Direito girar camera | Scroll zoom | Tecla V alternar Camera Livre / Top-Down Arcade");
+            System.out.println("[mmo-client] Controles: WASD mover | ESPACO ou 1 atacar Goblin | Botao Direito girar camera | Scroll zoom | Tecla V alternar Camera");
 
             while (!window.shouldClose()) {
                 double now = glfwGetTime();
@@ -101,6 +110,15 @@ public final class MmoClientMain {
                             inputSendTimer = 0.0f;
                         } else {
                             inputSendTimer = INPUT_SEND_INTERVAL;
+                        }
+                    }
+
+                    attackSendTimer += deltaTime;
+                    if (tcpClient.isConnected() && attackSendTimer >= ATTACK_INPUT_INTERVAL) {
+                        if (sendAttackIntentIfPressed(window, worldState, tcpClient)) {
+                            attackSendTimer = 0.0f;
+                        } else {
+                            attackSendTimer = ATTACK_INPUT_INTERVAL;
                         }
                     }
 
@@ -144,11 +162,11 @@ public final class MmoClientMain {
                     pillarMesh.render();
                 }
 
-                // 3. Entidades sincronizadas + sombras de contato (ou preview offline)
+                // 3. Entidades sincronizadas + sombras + barras de HP 3D
                 if (tcpClient != null) {
                     int entityCount = worldState.entityCount();
 
-                    // 3a. Sombras de contato no chao (unlit para contraste nitido na camera de cima)
+                    // 3a. Sombras de contato no chao
                     shader.setUniform1i("uUnlit", 1);
                     for (int i = 0; i < entityCount; i++) {
                         VisualEntity entity = worldState.entityAt(i);
@@ -160,16 +178,50 @@ public final class MmoClientMain {
                         shadowMesh.render();
                     }
 
-                    // 3b. Modelos 3D estilizados com cel-shading + animacao procedural de caminhada
+                    // 3b. Modelos 3D estilizados com cel-shading + caminhada + ataque/impacto
                     shader.setUniform1i("uUnlit", 0);
                     for (int i = 0; i < entityCount; i++) {
                         VisualEntity entity = worldState.entityAt(i);
+                        float yOffset = entity.walkBobY() + entity.hitPopY();
                         entityModel.identity()
-                                .translate(entity.renderX(), entity.renderY() + entity.walkBobY(), entity.renderZ())
+                                .translate(entity.renderX(), entity.renderY() + yOffset, entity.renderZ())
                                 .rotateY(entity.renderYaw())
+                                .rotateX(entity.attackLungePitch())
                                 .rotateZ(entity.walkTiltZ());
                         shader.setUniformMatrix4f("uModel", entityModel);
                         selectMesh(entity, localHeroMesh, remoteHeroMesh, goblinMesh, npcMesh).render();
+                    }
+
+                    // 3c. Barras de HP 3D flutuantes voltadas para a camera
+                    shader.setUniform1i("uUnlit", 1);
+                    float camYaw = camera.getYawRad();
+                    float camPitchTilt = -camera.getPitchRad() * 0.45f;
+                    for (int i = 0; i < entityCount; i++) {
+                        VisualEntity entity = worldState.entityAt(i);
+                        if (!entity.hasVitals()) {
+                            continue;
+                        }
+                        float barHeight = (entity.entityType() == EntityType.MONSTER) ? 1.65f : 2.25f;
+
+                        // Fundo escuro centralizado
+                        barModel.identity()
+                                .translate(entity.renderX(), entity.renderY() + barHeight, entity.renderZ())
+                                .rotateY(camYaw)
+                                .rotateX(camPitchTilt);
+                        shader.setUniformMatrix4f("uModel", barModel);
+                        hpBarBgMesh.render();
+
+                        // Preenchimento proporcional ao HP (encolhe da direita para esquerda)
+                        float ratio = entity.hpRatio();
+                        if (ratio > 0.001f) {
+                            barModel.translate(-HP_BAR_FILL_WIDTH * 0.5f, 0.0f, 0.0f)
+                                    .scale(ratio, 1.0f, 1.0f);
+                            shader.setUniformMatrix4f("uModel", barModel);
+                            Mesh fillMesh = (entity.entityType() == EntityType.MONSTER)
+                                    ? hpBarMonsterFillMesh
+                                    : hpBarPlayerFillMesh;
+                            fillMesh.render();
+                        }
                     }
                 } else {
                     shader.setUniform1i("uUnlit", 1);
@@ -238,6 +290,16 @@ public final class MmoClientMain {
                 case Packet.EntityDespawn despawn -> System.out.println(
                         "[mmo-client] Despawn entityId=" + despawn.entityId()
                 );
+                case Packet.CombatHit hit -> {
+                    VisualEntity atk = worldState.findEntity(hit.attackerEntityId());
+                    VisualEntity tgt = worldState.findEntity(hit.targetEntityId());
+                    String atkName = atk != null ? atk.name() : hit.attackerEntityId().toString();
+                    String tgtName = tgt != null ? tgt.name() : hit.targetEntityId().toString();
+                    System.out.println(
+                            "[COMBATE] " + atkName + " acertou " + tgtName
+                                    + " (-" + hit.damage() + " HP | resta " + hit.targetRemainingHp() + " HP)"
+                    );
+                }
                 case Packet.ChatMessage chat -> System.out.println(
                         "[CHAT] " + chat.sender() + ": " + chat.message()
                 );
@@ -245,6 +307,22 @@ public final class MmoClientMain {
                 }
             }
         }
+    }
+
+    private static boolean sendAttackIntentIfPressed(
+            EngineWindow window,
+            ClientWorldState worldState,
+            MmoTcpClient tcpClient
+    ) {
+        if (!window.isKeyPressed(GLFW_KEY_SPACE) && !window.isKeyPressed(GLFW_KEY_1)) {
+            return false;
+        }
+        VisualEntity target = worldState.findNearestMonster(CLIENT_TARGET_SCAN_RANGE);
+        if (target == null) {
+            return false;
+        }
+        tcpClient.send(new Packet.AttackRequest(target.entityId(), (short) 0));
+        return true;
     }
 
     private static boolean sendMoveIntentIfPressed(

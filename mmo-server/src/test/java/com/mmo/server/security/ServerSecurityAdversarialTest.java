@@ -269,6 +269,106 @@ class ServerSecurityAdversarialTest {
                 p instanceof Packet.EntityDespawn d && d.entityId().equals(burstPlayerId)));
     }
 
+    @Test
+    void shouldRejectUnauthenticatedAttackAndSpoofedCombatPacketsFromClient() {
+        EmbeddedChannel unauthAttack = newServerChannel();
+        unauthAttack.writeInbound(Unpooled.wrappedBuffer(PacketCodec.encode(new Packet.AttackRequest(GOBLIN_UUID, (short) 0))));
+        world.tick();
+        assertFalse(unauthAttack.isActive());
+
+        UUID id = UUID.randomUUID();
+        List<Packet> spoofedCombat = List.of(
+                new Packet.EntityVitals(id, 1, 200),
+                new Packet.CombatHit(id, GOBLIN_UUID, (short) 0, 9999, 0)
+        );
+        for (Packet spoof : spoofedCombat) {
+            EmbeddedChannel ch = newServerChannel();
+            ch.writeInbound(Unpooled.wrappedBuffer(PacketCodec.encode(new Packet.Handshake(1, "CombatSpoofer"))));
+            world.tick();
+            assertTrue(ch.isActive());
+
+            ch.writeInbound(Unpooled.wrappedBuffer(PacketCodec.encode(spoof)));
+            world.tick();
+            assertFalse(ch.isActive(), "Pacote de combate S->C forjado deveria fechar sessao: " + spoof.type());
+        }
+    }
+
+    @Test
+    void shouldRejectReachHackAttackSpeedFloodAndInvalidSkillId() {
+        UUID sessionId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        RecordingSender sender = new RecordingSender();
+        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "Cheater", EntityState.ACTIVE, sender));
+        world.tick();
+
+        PlayerEntity player = world.findPlayerById(playerId);
+        MobEntity goblin = world.findMobById(GOBLIN_UUID);
+        assertNotNull(player);
+        assertNotNull(goblin);
+
+        // 1. Reach hack: jogador no spawn (0,0) tentando acertar Goblin em (10,-10) -> rejeitado
+        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 0));
+        world.tick();
+        assertEquals(120, goblin.hp(), "Reach hack nao pode causar dano fora de attackRange");
+
+        // 2. Skill nao suportada no MVP (skillId = 9) mesmo colado -> rejeitada
+        player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.5f, 0.0f);
+        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 9));
+        world.tick();
+        assertEquals(120, goblin.hp());
+
+        // 3. Attack-speed flood: 50 ATTACK_REQUEST no mesmo tick -> apenas 1 golpe (-25 HP)
+        for (int i = 0; i < 50; i++) {
+            world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 0));
+        }
+        world.tick();
+        assertEquals(95, goblin.hp(), "Flood de ataques no mesmo tick deve aplicar no maximo 1 golpe");
+
+        // 4. Ataque no tick seguinte (ainda em cooldown de 14 ticks) -> rejeitado
+        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 0));
+        world.tick();
+        assertEquals(95, goblin.hp(), "Ataque durante cooldown deve ser bloqueado");
+    }
+
+    @Test
+    void shouldBlockPvpInStarterZoneAndCombatWhenPlayerIsSealedOrBanned() {
+        UUID sessionA = UUID.randomUUID();
+        UUID playerAId = UUID.randomUUID();
+        RecordingSender senderA = new RecordingSender();
+        world.enqueue(new ServerCommand.Login(sessionA, playerAId, 1, "PlayerA", EntityState.ACTIVE, senderA));
+
+        UUID sessionB = UUID.randomUUID();
+        UUID playerBId = UUID.randomUUID();
+        RecordingSender senderB = new RecordingSender();
+        world.enqueue(new ServerCommand.Login(sessionB, playerBId, 1, "PlayerB", EntityState.ACTIVE, senderB));
+        world.tick();
+
+        PlayerEntity playerA = world.findPlayerById(playerAId);
+        PlayerEntity playerB = world.findPlayerById(playerBId);
+        MobEntity goblin = world.findMobById(GOBLIN_UUID);
+        assertNotNull(playerA);
+        assertNotNull(playerB);
+        assertNotNull(goblin);
+
+        // PvP bloqueado mesmo colado no outro jogador
+        world.enqueue(new ServerCommand.Attack(sessionA, playerBId, (short) 0));
+        world.tick();
+        assertEquals(200, playerB.hp(), "PvP na zona inicial deve permanecer bloqueado");
+
+        // Jogador SEALED colado no Goblin nao pode atacar
+        playerA.setPosition(goblin.x(), 0.0f, goblin.z() + 1.5f, 0.0f);
+        world.enqueue(new ServerCommand.UpdatePlayerState(playerAId, EntityState.SEALED));
+        world.enqueue(new ServerCommand.Attack(sessionA, GOBLIN_UUID, (short) 0));
+        world.tick();
+        assertEquals(120, goblin.hp(), "Entidade SEALED nao pode causar dano");
+
+        // Jogador BANNED colado no Goblin nao pode atacar
+        world.enqueue(new ServerCommand.UpdatePlayerState(playerAId, EntityState.BANNED));
+        world.enqueue(new ServerCommand.Attack(sessionA, GOBLIN_UUID, (short) 0));
+        world.tick();
+        assertEquals(120, goblin.hp(), "Entidade BANNED nao pode causar dano");
+    }
+
     private EmbeddedChannel newServerChannel() {
         return new EmbeddedChannel(
                 new LengthFieldBasedFrameDecoder(MAX_FRAME_LENGTH, 0, PacketCodec.HEADER_SIZE, 0, 0),

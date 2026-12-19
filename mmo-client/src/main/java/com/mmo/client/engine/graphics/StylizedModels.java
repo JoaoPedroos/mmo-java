@@ -239,6 +239,35 @@ public final class StylizedModels {
         return b.build();
     }
 
+    /**
+     * Fundo escuro centralizado para barra de HP flutuante 3D (dupla face para qualquer angulo).
+     */
+    public static MeshData createHealthBarBackground(float width, float height) {
+        if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0f || height <= 0f) {
+            throw new IllegalArgumentException("Dimensoes da barra de HP devem ser positivas.");
+        }
+        float hx = width * 0.5f;
+        float hy = height * 0.5f;
+        Builder b = new Builder(12);
+        b.addQuad(-hx, -hy, 0f, hx, -hy, 0f, hx, hy, 0f, -hx, hy, 0f, 0.10f, 0.11f, 0.13f, 0f, 0f, 1f);
+        b.addQuad(hx, -hy, 0f, -hx, -hy, 0f, -hx, hy, 0f, hx, hy, 0f, 0.10f, 0.11f, 0.13f, 0f, 0f, -1f);
+        return b.build();
+    }
+
+    /**
+     * Preenchimento da barra de HP ancorado na esquerda (X = 0..width) para escalar por hpRatio.
+     */
+    public static MeshData createHealthBarFill(float width, float height, float r, float g, float bl) {
+        if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0f || height <= 0f) {
+            throw new IllegalArgumentException("Dimensoes da barra de HP devem ser positivas.");
+        }
+        float hy = height * 0.5f;
+        Builder b = new Builder(12);
+        b.addQuad(0f, -hy, 0.01f, width, -hy, 0.01f, width, hy, 0.01f, 0f, hy, 0.01f, r, g, bl, 0f, 0f, 1f);
+        b.addQuad(width, -hy, -0.01f, 0f, -hy, -0.01f, 0f, hy, -0.01f, width, hy, -0.01f, r, g, bl, 0f, 0f, -1f);
+        return b.build();
+    }
+
     private static final class Builder {
         private float[] pos;
         private float[] col;

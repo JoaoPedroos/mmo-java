@@ -43,17 +43,29 @@ class GameWorldTest {
         world.tick();
 
         assertEquals(1, world.playerCount());
-        assertEquals(2, senderA.sent.size()); // LoginSuccess + Goblin EntitySpawn
+        assertEquals(4, senderA.sent.size()); // LoginSuccess + PlayerVitals + GoblinSpawn + GoblinVitals
         assertTrue(senderA.sent.get(0) instanceof Packet.LoginSuccess);
         Packet.LoginSuccess loginA = (Packet.LoginSuccess) senderA.sent.get(0);
         assertEquals(playerAId, loginA.playerEntityId());
         assertEquals(1L, loginA.serverTick());
 
-        assertTrue(senderA.sent.get(1) instanceof Packet.EntitySpawn);
-        Packet.EntitySpawn goblinSpawn = (Packet.EntitySpawn) senderA.sent.get(1);
+        assertTrue(senderA.sent.get(1) instanceof Packet.EntityVitals);
+        Packet.EntityVitals vitalsA = (Packet.EntityVitals) senderA.sent.get(1);
+        assertEquals(playerAId, vitalsA.entityId());
+        assertEquals(200, vitalsA.currentHp());
+        assertEquals(200, vitalsA.maxHp());
+
+        assertTrue(senderA.sent.get(2) instanceof Packet.EntitySpawn);
+        Packet.EntitySpawn goblinSpawn = (Packet.EntitySpawn) senderA.sent.get(2);
         assertEquals(GOBLIN_UUID, goblinSpawn.entityId());
         assertEquals(EntityType.MONSTER, goblinSpawn.entityType());
         assertEquals("Goblin", goblinSpawn.name());
+
+        assertTrue(senderA.sent.get(3) instanceof Packet.EntityVitals);
+        Packet.EntityVitals goblinVitals = (Packet.EntityVitals) senderA.sent.get(3);
+        assertEquals(GOBLIN_UUID, goblinVitals.entityId());
+        assertEquals(120, goblinVitals.currentHp());
+        assertEquals(120, goblinVitals.maxHp());
 
         // Segundo jogador entra
         senderA.sent.clear();
@@ -254,6 +266,96 @@ class GameWorldTest {
         assertEquals(goblin.spawnZ(), goblin.z(), 1e-4f);
         assertTrue(observer.sent.stream().anyMatch(p ->
                 p instanceof Packet.EntitySpawn s && s.entityId().equals(GOBLIN_UUID)));
+        assertTrue(observer.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntityVitals v && v.entityId().equals(GOBLIN_UUID) && v.currentHp() == 120));
+    }
+
+    @Test
+    void shouldAllowPlayerToKillGoblinInFiveHitsRespectingCooldown() {
+        UUID sessionId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        RecordingSender sender = new RecordingSender();
+        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "Slayer", EntityState.ACTIVE, sender));
+        world.tick();
+
+        PlayerEntity player = world.findPlayerById(playerId);
+        MobEntity goblin = world.findMobById(GOBLIN_UUID);
+        assertNotNull(player);
+        assertNotNull(goblin);
+
+        // Posiciona jogador a 2.0 unidades do Goblin (dentro de attackRange = 2.6)
+        player.setPosition(goblin.x(), 0.0f, goblin.z() + 2.0f, 0.0f);
+        sender.sent.clear();
+
+        // 1o golpe -> 120 - 25 = 95 HP e aciona CHASE
+        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 0));
+        world.tick();
+
+        assertEquals(95, goblin.hp());
+        assertTrue(sender.sent.stream().anyMatch(p ->
+                p instanceof Packet.CombatHit h
+                        && h.attackerEntityId().equals(playerId)
+                        && h.targetEntityId().equals(GOBLIN_UUID)
+                        && h.damage() == 25
+                        && h.targetRemainingHp() == 95));
+
+        // Golpes restantes (4 golpes * 25 = 100 >= 95 -> morre no 5o golpe)
+        int cooldown = world.playerAttackCooldownTicks();
+        for (int hit = 0; hit < 4; hit++) {
+            for (int wait = 0; wait < cooldown; wait++) {
+                world.tick();
+            }
+            // Mantem dentro do alcance caso o Goblin tenha se mexido
+            player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.5f, 0.0f);
+            world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 0));
+            world.tick();
+        }
+
+        assertEquals(0, goblin.hp());
+        assertEquals(MobAiState.DEAD, goblin.aiState());
+        assertTrue(sender.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntityDespawn d && d.entityId().equals(GOBLIN_UUID)));
+    }
+
+    @Test
+    void shouldDealAuthoritativeGoblinDamageAndRespawnPlayerAtStarterPlaza() {
+        UUID sessionId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        RecordingSender sender = new RecordingSender();
+        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "Tank", EntityState.ACTIVE, sender));
+        world.tick();
+
+        PlayerEntity player = world.findPlayerById(playerId);
+        MobEntity goblin = world.findMobById(GOBLIN_UUID);
+        assertNotNull(player);
+        assertNotNull(goblin);
+
+        // Coloca jogador colado ao Goblin com 10 HP restantes
+        player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.0f, 0.0f);
+        player.setHp(10);
+        sender.sent.clear();
+
+        // Tick 1: aggro -> CHASE; Tick 2: dist <= attackRange -> ATTACK; Tick 3: aplica 12 de dano -> respawn e RETURN
+        for (int i = 0; i < 3; i++) {
+            world.tick();
+        }
+
+        assertTrue(sender.sent.stream().anyMatch(p ->
+                p instanceof Packet.CombatHit h
+                        && h.attackerEntityId().equals(GOBLIN_UUID)
+                        && h.targetEntityId().equals(playerId)
+                        && h.damage() == 12
+                        && h.targetRemainingHp() == 0));
+
+        // Jogador renasceu no spawn (0, 0, 0) com HP cheio e Goblin iniciou RETURN
+        assertEquals(200, player.hp());
+        assertEquals(0.0f, player.x(), 1e-4f);
+        assertEquals(0.0f, player.z(), 1e-4f);
+        assertEquals(MobAiState.RETURN, goblin.aiState());
+
+        // Tick 4: como o Goblin ja estava no spawnPoint, conclui RETURN e volta para IDLE
+        world.tick();
+        assertEquals(MobAiState.IDLE, goblin.aiState());
     }
 
     private static final class RecordingSender implements SessionSender {

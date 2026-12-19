@@ -62,11 +62,20 @@ public final class ClientSessionHandler extends SimpleChannelInboundHandler<Pack
                 }
                 world.enqueue(new ServerCommand.Chat(sessionId, chat.message()));
             }
+            case Packet.AttackRequest attack -> {
+                if (!handshakeReceived) {
+                    ctx.close();
+                    return;
+                }
+                world.enqueue(new ServerCommand.Attack(sessionId, attack.targetEntityId(), attack.skillId()));
+            }
             // Pacotes exclusivamente S -> C recebidos de um cliente sao spoofing/violacao de protocolo
             case Packet.EntityPosition ignored -> ctx.close();
             case Packet.LoginSuccess ignored -> ctx.close();
             case Packet.EntitySpawn ignored -> ctx.close();
             case Packet.EntityDespawn ignored -> ctx.close();
+            case Packet.EntityVitals ignored -> ctx.close();
+            case Packet.CombatHit ignored -> ctx.close();
         }
     }
 

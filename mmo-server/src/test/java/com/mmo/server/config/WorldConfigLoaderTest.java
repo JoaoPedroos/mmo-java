@@ -25,6 +25,9 @@ class WorldConfigLoaderTest {
         assertEquals(EntityType.PLAYER, config.playerDefaults().entityType());
         assertEquals(EntityState.ACTIVE, config.playerDefaults().initialState());
         assertEquals(7.0f, config.playerDefaults().moveSpeed());
+        assertEquals(2.6f, config.playerDefaults().attackRange());
+        assertEquals(25, config.playerDefaults().attackDamage());
+        assertEquals(700, config.playerDefaults().attackCooldownMs());
         assertTrue(config.playerDefaults().sealable());
 
         WorldConfig.MobTemplateConfig goblin = config.findMobTemplate("goblin_scout");

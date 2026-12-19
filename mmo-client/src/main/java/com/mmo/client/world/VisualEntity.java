@@ -38,6 +38,15 @@ public final class VisualEntity {
     private float walkPhase;
     private float walkBlend;
 
+    private boolean hasVitals;
+    private int currentHp;
+    private int maxHp;
+    private float attackSwingTimer;
+    private float hitFlashTimer;
+
+    private static final float ATTACK_SWING_DURATION = 0.22f;
+    private static final float HIT_FLASH_DURATION = 0.20f;
+
     public VisualEntity(
             UUID entityId,
             EntityType entityType,
@@ -60,6 +69,30 @@ public final class VisualEntity {
     public void updateMetadata(String name, EntityState state) {
         this.name = Objects.requireNonNull(name, "name");
         this.state = Objects.requireNonNull(state, "state");
+    }
+
+    public void applyVitals(int currentHp, int maxHp) {
+        if (maxHp <= 0) {
+            return;
+        }
+        this.maxHp = maxHp;
+        this.currentHp = Math.max(0, Math.min(maxHp, currentHp));
+        this.hasVitals = true;
+    }
+
+    public void applyRemainingHp(int remainingHp) {
+        if (!hasVitals) {
+            return;
+        }
+        this.currentHp = Math.max(0, Math.min(maxHp, remainingHp));
+    }
+
+    public void triggerAttackSwing() {
+        this.attackSwingTimer = ATTACK_SWING_DURATION;
+    }
+
+    public void triggerHitFlash() {
+        this.hitFlashTimer = HIT_FLASH_DURATION;
     }
 
     public void snapTo(float x, float y, float z, float yaw) {
@@ -143,6 +176,13 @@ public final class VisualEntity {
             walkBlend = 0.0f;
             walkPhase = 0.0f;
         }
+
+        if (attackSwingTimer > 0.0f) {
+            attackSwingTimer = Math.max(0.0f, attackSwingTimer - deltaTime);
+        }
+        if (hitFlashTimer > 0.0f) {
+            hitFlashTimer = Math.max(0.0f, hitFlashTimer - deltaTime);
+        }
     }
 
     public float walkBobY() {
@@ -155,6 +195,49 @@ public final class VisualEntity {
 
     public float walkBlend() {
         return walkBlend;
+    }
+
+    public boolean hasVitals() {
+        return hasVitals;
+    }
+
+    public int currentHp() {
+        return currentHp;
+    }
+
+    public int maxHp() {
+        return maxHp;
+    }
+
+    public float hpRatio() {
+        if (!hasVitals || maxHp <= 0) {
+            return 1.0f;
+        }
+        return (float) currentHp / (float) maxHp;
+    }
+
+    public float attackLungePitch() {
+        if (attackSwingTimer <= 0.0f) {
+            return 0.0f;
+        }
+        float progress = 1.0f - (attackSwingTimer / ATTACK_SWING_DURATION);
+        return (float) Math.sin(progress * Math.PI) * 0.28f;
+    }
+
+    public float hitPopY() {
+        if (hitFlashTimer <= 0.0f) {
+            return 0.0f;
+        }
+        float progress = 1.0f - (hitFlashTimer / HIT_FLASH_DURATION);
+        return (float) Math.sin(progress * Math.PI) * 0.18f;
+    }
+
+    public boolean isHitFlashing() {
+        return hitFlashTimer > 0.0f;
+    }
+
+    public boolean isAttackSwinging() {
+        return attackSwingTimer > 0.0f;
     }
 
     private static float wrapAngleDiff(float diff) {

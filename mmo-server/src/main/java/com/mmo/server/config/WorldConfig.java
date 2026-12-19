@@ -110,6 +110,9 @@ public record WorldConfig(
             int maxHp,
             float moveSpeed,
             float maxAllowedSpeedMultiplier,
+            float attackRange,
+            int attackDamage,
+            int attackCooldownMs,
             PositionConfig spawnPoint,
             boolean sealable
     ) {
@@ -126,6 +129,10 @@ public record WorldConfig(
             requirePositiveFinite("moveSpeed", moveSpeed);
             if (!Float.isFinite(maxAllowedSpeedMultiplier) || maxAllowedSpeedMultiplier < 1.0f) {
                 throw new IllegalArgumentException("maxAllowedSpeedMultiplier deve ser >= 1.0");
+            }
+            requirePositiveFinite("attackRange", attackRange);
+            if (attackDamage <= 0 || attackCooldownMs <= 0) {
+                throw new IllegalArgumentException("playerDefaults.attackDamage e attackCooldownMs devem ser > 0");
             }
             if (spawnPoint == null) {
                 throw new IllegalArgumentException("playerDefaults.spawnPoint obrigatorio");

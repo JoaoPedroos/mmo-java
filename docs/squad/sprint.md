@@ -1,24 +1,29 @@
 # Quadro da Sprint - mmo-java
 
 ## Sprint Ativa
-- **Sprint:** Sprint 4 - Visual Estilizado (Avatara/Arcade) & Camera Dupla (Top-Down / Livre) — **CONCLUIDA E APROVADA**
-- **Objetivo:** Evoluir a camada visual do `mmo-client` para estetica 3D estilizada leve (cel-shading toon, terreno de campo iniciante, sombras de contato, modelos compostos de Heroi/Goblin/NPC/Ruinas e animacao procedural de caminhada) com alternancia suave de camera (`FREE_ORBITAL` <-> `TOP_DOWN_ARCADE` na tecla `V`), mantendo 100% intactos o protocolo `mmo-shared` e a autoridade do `mmo-server`.
-- **Modo de execucao:** Por portoes tecnicos (Gate 1: Plano Tech Lead; Gate 2: Implementacao Visual `mmo-client`; Gate 3: Validacao QA headless).
+- **Sprint:** Sprint 5 - Combate Autoritativo MVP, HP & Morte/Respawn do Goblin — **CONCLUIDA E APROVADA**
+- **Objetivo:** Fechar o primeiro loop completo de combate autoritativo no `mmo-server` (ataque basico do Heroi e contra-ataque real do Goblin no estado `ATTACK`, validacao de alcance/cooldown no servidor, morte com `ENTITY_DESPAWN` e respawn automatico), sincronizando HP e feedback visual (barras de HP 3D + animacao de golpe/hit) no `mmo-client`.
+- **Modo de execucao:** Por portoes tecnicos (Gate 1: Contratos `mmo-shared`; Gate 2: Balanceamento de Combate MVP; Gate 3: Combate Autoritativo `mmo-server`; Gate 4: Ataque/Barras HP/Feedback `mmo-client`; Gate 5: Auditoria QA Anti-Cheat).
 
-## Fila de Tarefas e Handoffs (Sprint 4)
+## Fila de Tarefas e Handoffs (Sprint 5)
 
 | ID | Tarefa | Skill Dona | Status | Depende de | Proxima Skill |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| S4-T01 | Definir corte MVP da Sprint 4 (100% visual em `mmo-client`, zero mudanca de contrato) | `mmo-tech-lead` | CONCLUIDO | Sprint 3 | `mmo-client-engine` |
-| S4-T02 | Implementar camera dupla (`V`), shader cel-shading toon, modelos estilizados (Heroi/Goblin/Terreno/Sombras) e animacao procedural em `mmo-client` | `mmo-client-engine` | CONCLUIDO | S4-T01 | `mmo-qa-security` |
-| S4-T03 | Validar camera dupla, geometria/normais das malhas estilizadas e testes headless JUnit 5 + parecer em `qa-report.md` | `mmo-qa-security` | CONCLUIDO | S4-T02 | `mmo-tech-lead` |
+| S5-T01 | Especificar e implementar contratos binarios de combate (`ATTACK_REQUEST`, `ENTITY_VITALS`, `COMBAT_HIT`) em `mmo-shared` + testes JUnit 5 | `mmo-tech-lead` | CONCLUIDO | Sprint 4 | `mmo-game-designer` |
+| S5-T02 | Definir parametros numericos do combate basico do Heroi (dano, alcance, cooldown, respawn) em `docs/design/combat-mvp.md` e `data/entities.json` | `mmo-game-designer` | CONCLUIDO | S5-T01 | `mmo-server-engineer` |
+| S5-T03 | Implementar combate 100% autoritativo no `mmo-server` (cooldown/alcance, dano real do Goblin, morte/respawn e broadcast `ENTITY_VITALS`/`COMBAT_HIT`) | `mmo-server-engineer` | CONCLUIDO | S5-T01, S5-T02 | `mmo-client-engine` |
+| S5-T04 | Implementar ataque no `mmo-client` (`Espaco`/`1`), barras de HP 3D sobre entidades e animacao visual de golpe/dano | `mmo-client-engine` | CONCLUIDO | S5-T01, S5-T03 | `mmo-qa-security` |
+| S5-T05 | Testes adversariais anti-reach hack, anti-cooldown hack, combate `SEALED`/`BANNED` e parecer formal em `docs/squad/qa-report.md` | `mmo-qa-security` | CONCLUIDO | S5-T03, S5-T04 | `mmo-tech-lead` |
 
 ## Historico de Sprints Concluidas
 - **[Sprint 1 & 2]** Monorepo Gradle, `mmo-shared` inicial e `mmo-client` OpenGL 3.3 com camera orbital concluidos.
-- **[Sprint 3 - APROVADA]** Servidor autoritativo Netty 20 ticks/s (`mmo-server`), contratos binarios completos com `UUID`/`EntityType`/`EntityState` (`mmo-shared`), ficha e spawn do Goblin (`docs/design/goblin.md`, `data/entities.json`), sincronizacao TCP + interpolacao visual (`mmo-client`) e auditoria adversarial `mmo-qa-security` (69/69 testes verdes, commit `47da96d`).
-- **[Sprint 4 - APROVADA]** Visual 3D estilizado leve (Avatara/Arcade) em `mmo-client`: shader Cel-Shading Toon com rim-light e neblina de horizonte, terreno de planicie iniciante, modelos compostos (Heroi com espada/escudo/capa, Goblin com orelhas pontudas/olhos amarelos/clava, NPC, pilares de ruina), sombras de contato, animacao procedural de caminhada e alternancia suave de camera (`FREE_ORBITAL` <-> `TOP_DOWN_ARCADE` na tecla `V`). 74/74 testes verdes.
+- **[Sprint 3 - APROVADA]** Servidor autoritativo Netty 20 ticks/s (`mmo-server`), contratos binarios completos (`mmo-shared`), ficha/spawn do Goblin (`data/entities.json`), sincronizacao TCP (`mmo-client`) e auditoria QA (69/69 testes verdes, commit `47da96d`).
+- **[Sprint 4 - APROVADA]** Visual 3D estilizado leve (Avatara/Arcade) + camera dupla `FREE_ORBITAL` / `TOP_DOWN_ARCADE` (tecla `V`, rotacao lateral e vertical com limites) + fix do `gradle-wrapper.jar` no Gradle 9.9.3 (74/74 testes verdes, commits `4f6f80d`..`b3acde0`).
+- **[Sprint 5 - APROVADA]** Combate 100% autoritativo MVP (`0x20 ATTACK_REQUEST`, `0x21 ENTITY_VITALS`, `0x22 COMBAT_HIT`), dano/cooldown/alcance validados no servidor, morte/respawn do Goblin (20s) e respawn do Heroi em `(0,0,0)`, ataque por `Espaco`/`1`, barras de HP 3D e animacao visual de golpe/impacto no `mmo-client`, auditoria anti-cheat completa (82/82 testes verdes no Gradle 9.9.3).
 
 ## Log de Passagem de Bastao (Handoffs)
-- **[Handoff S4-T01 -> mmo-client-engine]** `mmo-tech-lead` definiu o escopo da Sprint 4 como puramente visual em `mmo-client` (zero alteracao em `mmo-shared` ou `mmo-server`).
-- **[Handoff S4-T02 -> mmo-qa-security]** `mmo-client-engine` implementou `OrbitalCamera.Mode` (`FREE_ORBITAL`/`TOP_DOWN_ARCADE` na tecla `V` em `EngineWindow`), normais em `MeshData`/`Mesh`, `ShaderProgram.createStylizedToonShader()`, `StylizedModels` (terreno, Heroi local/remoto, Goblin, NPC, ruinas, sombra circular), animacao procedural em `VisualEntity` e integracao sem alocacoes por frame em `MmoClientMain`.
-- **[Handoff S4-T03 -> Sprint 4 APROVADA]** `mmo-qa-security` adicionou `StylizedVisualsTest` (5 testes headless de camera dupla, normais unitarias/escalas e bobbing procedural), validou `gradle test --rerun-tasks` com **74/74 testes verdes** (0 falhas) e emitiu parecer **APROVADA** em `docs/squad/qa-report.md`. Bastao devolvido ao `mmo-tech-lead` para validacao visual do usuario e planejamento da Sprint 5 (Combate MVP + ideias de Equipamentos e Habilidades).
+- **[Handoff S5-T01 -> mmo-game-designer]** `mmo-tech-lead` fechou contratos `0x20 ATTACK_REQUEST`, `0x21 ENTITY_VITALS` e `0x22 COMBAT_HIT` em `mmo-shared` + `docs/squad/contratos.md`.
+- **[Handoff S5-T02 -> mmo-server-engineer]** `mmo-game-designer` definiu combate MVP em `docs/design/combat-mvp.md` e `data/entities.json` (`attackRange = 2.6`, `attackDamage = 25`, `attackCooldownMs = 700`).
+- **[Handoff S5-T03 -> mmo-client-engine]** `mmo-server-engineer` implementou combate autoritativo em `GameWorld`, `PlayerEntity`, `ServerCommand.Attack` e `ClientSessionHandler`, com morte/respawn de Goblin e Heroi e testes em `GameWorldTest`.
+- **[Handoff S5-T04 -> mmo-qa-security]** `mmo-client-engine` implementou ataque via `Espaco`/`1`, barras de HP 3D em `StylizedModels`/`MmoClientMain` e animacoes de golpe/impacto em `VisualEntity`/`ClientWorldState`.
+- **[Handoff S5-T05 -> Sprint 5 APROVADA]** `mmo-qa-security` adicionou testes adversariais de combate (anti-reach, anti-cooldown flood, spoofing `S->C`, PvP bloqueado, `SEALED`/`BANNED`), validou **82/82 testes verdes** via `./gradlew test --rerun-tasks` e aprovou a Sprint 5 em `docs/squad/qa-report.md`. Pronto para planejar Sprint 6 (Equipamentos, Habilidades e Drops/Inventario).

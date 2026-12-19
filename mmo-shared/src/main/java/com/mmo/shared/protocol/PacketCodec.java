@@ -91,6 +91,31 @@ public final class PacketCodec {
                 writeUuid(buf, p.entityId());
                 yield buf.array();
             }
+            case Packet.AttackRequest p -> {
+                int bodySize = 1 + (Long.BYTES * 2) + Short.BYTES;
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                writeUuid(buf, p.targetEntityId());
+                buf.putShort(p.skillId());
+                yield buf.array();
+            }
+            case Packet.EntityVitals p -> {
+                int bodySize = 1 + (Long.BYTES * 2) + (Integer.BYTES * 2);
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                writeUuid(buf, p.entityId());
+                buf.putInt(p.currentHp());
+                buf.putInt(p.maxHp());
+                yield buf.array();
+            }
+            case Packet.CombatHit p -> {
+                int bodySize = 1 + (Long.BYTES * 2) + (Long.BYTES * 2) + Short.BYTES + (Integer.BYTES * 2);
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                writeUuid(buf, p.attackerEntityId());
+                writeUuid(buf, p.targetEntityId());
+                buf.putShort(p.skillId());
+                buf.putInt(p.damage());
+                buf.putInt(p.targetRemainingHp());
+                yield buf.array();
+            }
         };
     }
 
@@ -164,6 +189,28 @@ public final class PacketCodec {
             case ENTITY_DESPAWN -> {
                 UUID entityId = readUuid(buf);
                 yield new Packet.EntityDespawn(entityId);
+            }
+            case ATTACK_REQUEST -> {
+                UUID targetEntityId = readUuid(buf);
+                requireRemaining(buf, Short.BYTES);
+                short skillId = buf.getShort();
+                yield new Packet.AttackRequest(targetEntityId, skillId);
+            }
+            case ENTITY_VITALS -> {
+                UUID entityId = readUuid(buf);
+                requireRemaining(buf, Integer.BYTES * 2);
+                int currentHp = buf.getInt();
+                int maxHp = buf.getInt();
+                yield new Packet.EntityVitals(entityId, currentHp, maxHp);
+            }
+            case COMBAT_HIT -> {
+                UUID attackerEntityId = readUuid(buf);
+                UUID targetEntityId = readUuid(buf);
+                requireRemaining(buf, Short.BYTES + (Integer.BYTES * 2));
+                short skillId = buf.getShort();
+                int damage = buf.getInt();
+                int targetRemainingHp = buf.getInt();
+                yield new Packet.CombatHit(attackerEntityId, targetEntityId, skillId, damage, targetRemainingHp);
             }
         };
 

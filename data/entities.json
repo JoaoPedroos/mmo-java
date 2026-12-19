@@ -18,6 +18,9 @@
     "maxHp": 200,
     "moveSpeed": 7.0,
     "maxAllowedSpeedMultiplier": 1.15,
+    "attackRange": 2.6,
+    "attackDamage": 25,
+    "attackCooldownMs": 700,
     "spawnPoint": {
       "x": 0.0,
       "y": 0.0,

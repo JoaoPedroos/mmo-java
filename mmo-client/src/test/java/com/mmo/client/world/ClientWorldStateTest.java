@@ -100,4 +100,42 @@ class ClientWorldStateTest {
         assertEquals(0, world.entityCount());
         assertNull(world.findEntity(entityId));
     }
+
+    @Test
+    void shouldApplyVitalsCombatHitAnimationsAndFindNearestMonster() {
+        ClientWorldState world = new ClientWorldState();
+        UUID localId = UUID.randomUUID();
+        UUID goblinId = UUID.randomUUID();
+        UUID farGoblinId = UUID.randomUUID();
+
+        world.applyPacket(new Packet.LoginSuccess(localId, 0f, 0f, 0f, 0f, 1L));
+        world.applyPacket(new Packet.EntityVitals(localId, 200, 200));
+        world.applyPacket(new Packet.EntitySpawn(goblinId, EntityType.MONSTER, "Goblin", 2f, 0f, 0f, 0f, EntityState.ACTIVE));
+        world.applyPacket(new Packet.EntityVitals(goblinId, 120, 120));
+        world.applyPacket(new Packet.EntitySpawn(farGoblinId, EntityType.MONSTER, "FarGoblin", 20f, 0f, 0f, 0f, EntityState.ACTIVE));
+
+        VisualEntity nearest = world.findNearestMonster(3.5f);
+        assertNotNull(nearest);
+        assertEquals(goblinId, nearest.entityId());
+
+        // Aplica CombatHit -> anima atacante e alvo + atualiza HP do alvo
+        world.applyPacket(new Packet.CombatHit(localId, goblinId, (short) 0, 25, 95));
+        VisualEntity local = world.localPlayer();
+        VisualEntity goblin = world.findEntity(goblinId);
+        assertNotNull(local);
+        assertNotNull(goblin);
+        assertTrue(local.isAttackSwinging());
+        assertTrue(goblin.isHitFlashing());
+        assertEquals(95, goblin.currentHp());
+        assertEquals(95.0f / 120.0f, goblin.hpRatio(), 1e-4f);
+
+        // Decai animacoes suavemente para zero
+        for (int i = 0; i < 30; i++) {
+            world.update(1.0f / 60.0f);
+        }
+        assertFalse(local.isAttackSwinging());
+        assertFalse(goblin.isHitFlashing());
+        assertEquals(0.0f, local.attackLungePitch(), 1e-5f);
+        assertEquals(0.0f, goblin.hitPopY(), 1e-5f);
+    }
 }

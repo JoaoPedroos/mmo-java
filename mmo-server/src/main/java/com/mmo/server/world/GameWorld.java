@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public final class GameWorld {
 
     public static final int SUPPORTED_PROTOCOL_VERSION = 1;
+    public static final short BASIC_ATTACK_SKILL_ID = 0;
     private static final float POSITION_EPSILON_SQ = 1e-6f;
     private static final float TWO_PI = (float) (Math.PI * 2.0);
 
@@ -36,6 +37,9 @@ public final class GameWorld {
     private final float groundY;
     private final WorldBounds bounds;
     private final float maxPlayerStepPerTick;
+    private final float playerAttackRangeSq;
+    private final int playerAttackDamage;
+    private final int playerAttackCooldownTicks;
 
     private final ConcurrentLinkedQueue<ServerCommand> commandQueue = new ConcurrentLinkedQueue<>();
     private final List<PlayerEntity> players = new ArrayList<>();
@@ -60,6 +64,9 @@ public final class GameWorld {
         this.maxPlayerStepPerTick = config.playerDefaults().moveSpeed()
                 * fixedDeltaSeconds
                 * config.playerDefaults().maxAllowedSpeedMultiplier();
+        this.playerAttackRangeSq = config.playerDefaults().attackRange() * config.playerDefaults().attackRange();
+        this.playerAttackDamage = config.playerDefaults().attackDamage();
+        this.playerAttackCooldownTicks = msToTicks(config.playerDefaults().attackCooldownMs());
 
         spawnInitialMobs();
     }
@@ -97,6 +104,7 @@ public final class GameWorld {
 
     public void tick() {
         currentTick++;
+        decrementPlayerCooldowns();
         drainCommands();
         updatePlayers();
         updateMobs();
@@ -112,6 +120,10 @@ public final class GameWorld {
 
     public float maxPlayerStepPerTick() {
         return maxPlayerStepPerTick;
+    }
+
+    public int playerAttackCooldownTicks() {
+        return playerAttackCooldownTicks;
     }
 
     public long currentTick() {
@@ -138,6 +150,12 @@ public final class GameWorld {
         return mobsById.get(mobId);
     }
 
+    private void decrementPlayerCooldowns() {
+        for (int i = 0; i < players.size(); i++) {
+            players.get(i).decrementAttackCooldown();
+        }
+    }
+
     private void drainCommands() {
         ServerCommand command;
         while ((command = commandQueue.poll()) != null) {
@@ -145,6 +163,7 @@ public final class GameWorld {
                 case ServerCommand.Login login -> handleLogin(login);
                 case ServerCommand.Move move -> handleMove(move);
                 case ServerCommand.Chat chat -> handleChat(chat);
+                case ServerCommand.Attack attack -> handleAttack(attack);
                 case ServerCommand.Disconnect disconnect -> handleDisconnect(disconnect);
                 case ServerCommand.UpdatePlayerState update -> handleUpdatePlayerState(update);
             }
@@ -194,7 +213,7 @@ public final class GameWorld {
         playersBySession.put(login.sessionId(), player);
         playersById.put(playerId, player);
 
-        // 1. Confirma login do novo jogador com seu UUID e tick atual do servidor
+        // 1. Confirma login do novo jogador com seu UUID, tick e HP inicial
         player.sender().send(new Packet.LoginSuccess(
                 player.entityId(),
                 player.x(),
@@ -203,8 +222,14 @@ public final class GameWorld {
                 player.yaw(),
                 currentTick
         ));
+        Packet.EntityVitals newPlayerVitals = new Packet.EntityVitals(
+                player.entityId(),
+                player.hp(),
+                player.maxHp()
+        );
+        player.sender().send(newPlayerVitals);
 
-        // 2. Envia entidades ja presentes no mundo (outros jogadores + mobs vivos) ao novo jogador
+        // 2. Envia entidades ja presentes no mundo (outros jogadores + mobs vivos) com seus HP
         Packet.EntitySpawn newPlayerSpawn = new Packet.EntitySpawn(
                 player.entityId(),
                 player.entityType(),
@@ -231,7 +256,9 @@ public final class GameWorld {
                     other.yaw(),
                     other.state()
             ));
+            player.sender().send(new Packet.EntityVitals(other.entityId(), other.hp(), other.maxHp()));
             other.sender().send(newPlayerSpawn);
+            other.sender().send(newPlayerVitals);
         }
 
         for (int i = 0; i < mobs.size(); i++) {
@@ -249,6 +276,7 @@ public final class GameWorld {
                     mob.yaw(),
                     mob.state()
             ));
+            player.sender().send(new Packet.EntityVitals(mob.entityId(), mob.hp(), mob.maxHp()));
         }
     }
 
@@ -257,7 +285,7 @@ public final class GameWorld {
             return;
         }
         PlayerEntity player = playersBySession.get(move.sessionId());
-        if (player == null || !player.isActive()) {
+        if (player == null || !player.isActive() || !player.isAlive()) {
             return;
         }
         float clampedX = bounds.clampX(move.targetX());
@@ -272,6 +300,67 @@ public final class GameWorld {
         }
         // Nome do remetente sempre autoritativo a partir da sessao autenticada
         broadcast(new Packet.ChatMessage(player.name(), chat.message()));
+    }
+
+    private void handleAttack(ServerCommand.Attack attack) {
+        if (attack.skillId() != BASIC_ATTACK_SKILL_ID) {
+            return;
+        }
+        PlayerEntity attacker = playersBySession.get(attack.sessionId());
+        if (attacker == null || !attacker.isActive() || !attacker.isAlive()) {
+            return;
+        }
+        if (attacker.attackCooldownTicks() > 0) {
+            // Anti-attack-speed hack: rejeita golpes durante cooldown autoritativo
+            return;
+        }
+
+        // PvP desabilitado na zona inicial MVP: apenas mobs vivos e ACTIVE podem ser atacados
+        MobEntity target = mobsById.get(attack.targetEntityId());
+        if (target == null || !target.isActive() || target.aiState() == MobAiState.DEAD || target.hp() <= 0) {
+            return;
+        }
+
+        float dx = target.x() - attacker.x();
+        float dz = target.z() - attacker.z();
+        float distSq = (dx * dx) + (dz * dz);
+        if (distSq > playerAttackRangeSq) {
+            // Anti-reach hack: alvo fora do alcance corpo-a-corpo
+            return;
+        }
+
+        // Orienta o atacante para o alvo e inicia cooldown
+        if (distSq > POSITION_EPSILON_SQ) {
+            attacker.setYaw((float) Math.atan2(dx, dz));
+            broadcast(new Packet.EntityPosition(
+                    attacker.entityId(),
+                    attacker.x(),
+                    attacker.y(),
+                    attacker.z(),
+                    attacker.yaw()
+            ));
+        }
+        attacker.setAttackCooldownTicks(playerAttackCooldownTicks);
+
+        int remainingHp = Math.max(0, target.hp() - playerAttackDamage);
+        target.setHp(remainingHp);
+
+        broadcast(new Packet.CombatHit(
+                attacker.entityId(),
+                target.entityId(),
+                attack.skillId(),
+                playerAttackDamage,
+                remainingHp
+        ));
+        broadcast(new Packet.EntityVitals(target.entityId(), remainingHp, target.maxHp()));
+
+        if (remainingHp <= 0) {
+            enterDeadState(target);
+        } else if (target.aiState() == MobAiState.IDLE || target.aiState() == MobAiState.PATROL) {
+            // Mob revida entrando em CHASE contra quem o atacou
+            target.setTargetPlayerId(attacker.entityId());
+            target.setAiState(MobAiState.CHASE);
+        }
     }
 
     private void handleDisconnect(ServerCommand.Disconnect disconnect) {
@@ -294,7 +383,7 @@ public final class GameWorld {
     private void updatePlayers() {
         for (int i = 0; i < players.size(); i++) {
             PlayerEntity player = players.get(i);
-            if (!player.isActive() || !player.hasPendingMove()) {
+            if (!player.isActive() || !player.isAlive() || !player.hasPendingMove()) {
                 continue;
             }
 
@@ -436,20 +525,60 @@ public final class GameWorld {
 
         mob.setYaw((float) Math.atan2(dx, dz));
         if (mob.attackCooldownTicks() <= 0) {
-            // Sprint 3 MVP: ritmo de ataque preparado; aplicacao de dano/HP entra na Sprint 4.
+            int damage = template.attackDamage();
+            int remainingHp = Math.max(0, target.hp() - damage);
+            target.setHp(remainingHp);
             mob.setAttackCooldownTicks(msToTicks(template.attackCooldownMs()));
+
+            broadcast(new Packet.CombatHit(
+                    mob.entityId(),
+                    target.entityId(),
+                    BASIC_ATTACK_SKILL_ID,
+                    damage,
+                    remainingHp
+            ));
+            broadcast(new Packet.EntityVitals(target.entityId(), remainingHp, target.maxHp()));
+
+            if (remainingHp <= 0) {
+                respawnPlayerAtStarterPlaza(target);
+                mob.clearTarget();
+                mob.setAiState(MobAiState.RETURN);
+            }
         } else {
             mob.decrementAttackCooldown();
         }
+    }
+
+    private void respawnPlayerAtStarterPlaza(PlayerEntity player) {
+        PositionConfig spawn = config.playerDefaults().spawnPoint();
+        float spawnX = bounds.clampX(spawn.x());
+        float spawnZ = bounds.clampZ(spawn.z());
+        player.clearPendingMove();
+        player.setAttackCooldownTicks(0);
+        player.restoreFullHp();
+        player.setPosition(spawnX, groundY, spawnZ, spawn.yaw());
+
+        broadcast(new Packet.EntityPosition(
+                player.entityId(),
+                player.x(),
+                player.y(),
+                player.z(),
+                player.yaw()
+        ));
+        broadcast(new Packet.EntityVitals(player.entityId(), player.hp(), player.maxHp()));
     }
 
     private void tickMobReturn(MobEntity mob, MobTemplateConfig template) {
         float step = template.returnSpeed() * fixedDeltaSeconds;
         boolean reached = stepMobToward(mob, mob.spawnX(), mob.spawnZ(), step, template.waypointTolerance());
         if (reached) {
+            boolean hpChanged = mob.hp() < mob.maxHp();
             mob.restoreFullHp();
             mob.setIdleTicksRemaining(randomPauseTicks(template));
             mob.setAiState(MobAiState.IDLE);
+            if (hpChanged) {
+                broadcast(new Packet.EntityVitals(mob.entityId(), mob.hp(), mob.maxHp()));
+            }
         }
     }
 
@@ -457,6 +586,7 @@ public final class GameWorld {
         if (mob.decrementRespawnTicks() <= 0) {
             mob.restoreFullHp();
             mob.clearTarget();
+            mob.setAttackCooldownTicks(0);
             mob.setPosition(mob.spawnX(), mob.spawnY(), mob.spawnZ(), mob.spawnYaw());
             mob.setState(EntityState.ACTIVE);
             mob.setIdleTicksRemaining(randomPauseTicks(mob.template()));
@@ -472,6 +602,7 @@ public final class GameWorld {
                     mob.yaw(),
                     mob.state()
             ));
+            broadcast(new Packet.EntityVitals(mob.entityId(), mob.hp(), mob.maxHp()));
         }
     }
 
@@ -528,7 +659,7 @@ public final class GameWorld {
             return null;
         }
         PlayerEntity target = playersById.get(targetId);
-        if (target == null || !target.isActive()) {
+        if (target == null || !target.isActive() || !target.isAlive()) {
             return null;
         }
         return target;
@@ -542,7 +673,7 @@ public final class GameWorld {
         PlayerEntity nearest = null;
         for (int i = 0; i < players.size(); i++) {
             PlayerEntity candidate = players.get(i);
-            if (!candidate.isActive()) {
+            if (!candidate.isActive() || !candidate.isAlive()) {
                 continue;
             }
             float dx = candidate.x() - originX;

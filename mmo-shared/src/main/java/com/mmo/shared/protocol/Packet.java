@@ -13,7 +13,10 @@ public sealed interface Packet permits
         Packet.ChatMessage,
         Packet.LoginSuccess,
         Packet.EntitySpawn,
-        Packet.EntityDespawn {
+        Packet.EntityDespawn,
+        Packet.AttackRequest,
+        Packet.EntityVitals,
+        Packet.CombatHit {
 
     int MAX_NAME_BYTES = 32;
     int MAX_MESSAGE_BYTES = 256;
@@ -118,6 +121,64 @@ public sealed interface Packet permits
         @Override
         public PacketType type() {
             return PacketType.ENTITY_DESPAWN;
+        }
+    }
+
+    record AttackRequest(UUID targetEntityId, short skillId) implements Packet {
+        public AttackRequest {
+            validateNotNull("targetEntityId", targetEntityId);
+            if (skillId < 0) {
+                throw new ProtocolException("skillId deve ser nao-negativo: " + skillId);
+            }
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.ATTACK_REQUEST;
+        }
+    }
+
+    record EntityVitals(UUID entityId, int currentHp, int maxHp) implements Packet {
+        public EntityVitals {
+            validateNotNull("entityId", entityId);
+            if (maxHp <= 0) {
+                throw new ProtocolException("maxHp deve ser positivo: " + maxHp);
+            }
+            if (currentHp < 0 || currentHp > maxHp) {
+                throw new ProtocolException("currentHp fora do intervalo [0, maxHp]: " + currentHp + "/" + maxHp);
+            }
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.ENTITY_VITALS;
+        }
+    }
+
+    record CombatHit(
+            UUID attackerEntityId,
+            UUID targetEntityId,
+            short skillId,
+            int damage,
+            int targetRemainingHp
+    ) implements Packet {
+        public CombatHit {
+            validateNotNull("attackerEntityId", attackerEntityId);
+            validateNotNull("targetEntityId", targetEntityId);
+            if (skillId < 0) {
+                throw new ProtocolException("skillId deve ser nao-negativo: " + skillId);
+            }
+            if (damage < 0) {
+                throw new ProtocolException("damage deve ser nao-negativo: " + damage);
+            }
+            if (targetRemainingHp < 0) {
+                throw new ProtocolException("targetRemainingHp deve ser nao-negativo: " + targetRemainingHp);
+            }
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.COMBAT_HIT;
         }
     }
 

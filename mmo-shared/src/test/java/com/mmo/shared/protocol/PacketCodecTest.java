@@ -265,8 +265,9 @@ class PacketCodecTest {
     @Test
     void shouldVerifyAllPacketTypeAndOpcodeMappings() {
         UUID uuid = UUID.randomUUID();
+        UUID targetUuid = UUID.randomUUID();
 
-        assertEquals(7, PacketType.values().length);
+        assertEquals(10, PacketType.values().length);
         for (PacketType type : PacketType.values()) {
             assertEquals(type, PacketType.fromOpcode(type.opcode()));
         }
@@ -291,6 +292,15 @@ class PacketCodecTest {
 
         assertEquals(PacketType.ENTITY_DESPAWN, new Packet.EntityDespawn(uuid).type());
         assertEquals((byte) 0x11, PacketType.ENTITY_DESPAWN.opcode());
+
+        assertEquals(PacketType.ATTACK_REQUEST, new Packet.AttackRequest(targetUuid, (short) 0).type());
+        assertEquals((byte) 0x20, PacketType.ATTACK_REQUEST.opcode());
+
+        assertEquals(PacketType.ENTITY_VITALS, new Packet.EntityVitals(uuid, 100, 120).type());
+        assertEquals((byte) 0x21, PacketType.ENTITY_VITALS.opcode());
+
+        assertEquals(PacketType.COMBAT_HIT, new Packet.CombatHit(uuid, targetUuid, (short) 0, 25, 95).type());
+        assertEquals((byte) 0x22, PacketType.COMBAT_HIT.opcode());
     }
 
     @ParameterizedTest
@@ -611,12 +621,16 @@ class PacketCodecTest {
     @Test
     void shouldRejectTrailingBytesAcrossPackets() {
         UUID uuid = UUID.randomUUID();
+        UUID targetUuid = UUID.randomUUID();
         List<Packet> packets = List.of(
                 new Packet.MoveRequest(1f, 2f, 3f),
                 new Packet.EntityPosition(uuid, 1f, 2f, 3f, 4f),
                 new Packet.LoginSuccess(uuid, 1f, 2f, 3f, 4f, 100L),
                 new Packet.EntitySpawn(uuid, EntityType.MONSTER, "Goblin", 1f, 2f, 3f, 4f, EntityState.ACTIVE),
-                new Packet.EntityDespawn(uuid)
+                new Packet.EntityDespawn(uuid),
+                new Packet.AttackRequest(targetUuid, (short) 0),
+                new Packet.EntityVitals(uuid, 80, 120),
+                new Packet.CombatHit(uuid, targetUuid, (short) 0, 20, 100)
         );
 
         for (Packet packet : packets) {
@@ -627,5 +641,119 @@ class PacketCodecTest {
             tampered.put((byte) 0x00); // Byte lixo
             assertThrows(ProtocolException.class, () -> PacketCodec.decode(tampered.array()));
         }
+    }
+
+    @Test
+    void shouldEncodeAndDecodeSprint5CombatPacketsWithExactBigEndianLayout() {
+        UUID attackerId = new UUID(0x1122334455667788L, 0x99AABBCCDDEEFF00L);
+        UUID targetId = new UUID(0x0102030405060708L, 0x1020304050607080L);
+
+        // ATTACK_REQUEST: [4B len=19][1B opcode=0x20][16B targetUuid][2B skillId]
+        Packet.AttackRequest attack = new Packet.AttackRequest(targetId, (short) 0);
+        byte[] attackFrame = PacketCodec.encode(attack);
+        assertEquals(4 + 19, attackFrame.length);
+        ByteBuffer attackBuf = ByteBuffer.wrap(attackFrame);
+        assertEquals(19, attackBuf.getInt());
+        assertEquals((byte) 0x20, attackBuf.get());
+        assertEquals(targetId.getMostSignificantBits(), attackBuf.getLong());
+        assertEquals(targetId.getLeastSignificantBits(), attackBuf.getLong());
+        assertEquals((short) 0, attackBuf.getShort());
+        assertEquals(attack, PacketCodec.decode(attackFrame));
+
+        // ENTITY_VITALS: [4B len=25][1B opcode=0x21][16B entityId][4B currentHp][4B maxHp]
+        Packet.EntityVitals vitals = new Packet.EntityVitals(targetId, 95, 120);
+        byte[] vitalsFrame = PacketCodec.encode(vitals);
+        assertEquals(4 + 25, vitalsFrame.length);
+        ByteBuffer vitalsBuf = ByteBuffer.wrap(vitalsFrame);
+        assertEquals(25, vitalsBuf.getInt());
+        assertEquals((byte) 0x21, vitalsBuf.get());
+        assertEquals(targetId.getMostSignificantBits(), vitalsBuf.getLong());
+        assertEquals(targetId.getLeastSignificantBits(), vitalsBuf.getLong());
+        assertEquals(95, vitalsBuf.getInt());
+        assertEquals(120, vitalsBuf.getInt());
+        assertEquals(vitals, PacketCodec.decode(vitalsFrame));
+
+        // Zero HP and Full HP boundaries are valid
+        Packet.EntityVitals deadVitals = new Packet.EntityVitals(targetId, 0, 120);
+        assertEquals(deadVitals, PacketCodec.decode(PacketCodec.encode(deadVitals)));
+        Packet.EntityVitals fullVitals = new Packet.EntityVitals(targetId, 120, 120);
+        assertEquals(fullVitals, PacketCodec.decode(PacketCodec.encode(fullVitals)));
+
+        // COMBAT_HIT: [4B len=43][1B opcode=0x22][16B attacker][16B target][2B skillId][4B dmg][4B remHp]
+        Packet.CombatHit hit = new Packet.CombatHit(attackerId, targetId, (short) 1, 25, 95);
+        byte[] hitFrame = PacketCodec.encode(hit);
+        assertEquals(4 + 43, hitFrame.length);
+        ByteBuffer hitBuf = ByteBuffer.wrap(hitFrame);
+        assertEquals(43, hitBuf.getInt());
+        assertEquals((byte) 0x22, hitBuf.get());
+        assertEquals(attackerId.getMostSignificantBits(), hitBuf.getLong());
+        assertEquals(attackerId.getLeastSignificantBits(), hitBuf.getLong());
+        assertEquals(targetId.getMostSignificantBits(), hitBuf.getLong());
+        assertEquals(targetId.getLeastSignificantBits(), hitBuf.getLong());
+        assertEquals((short) 1, hitBuf.getShort());
+        assertEquals(25, hitBuf.getInt());
+        assertEquals(95, hitBuf.getInt());
+        assertEquals(hit, PacketCodec.decode(hitFrame));
+    }
+
+    @Test
+    void shouldRejectInvalidCombatPacketFieldsInConstructorsAndRawFrames() {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+
+        // Constructors
+        assertThrows(ProtocolException.class, () -> new Packet.AttackRequest(null, (short) 0));
+        assertThrows(ProtocolException.class, () -> new Packet.AttackRequest(b, (short) -1));
+
+        assertThrows(ProtocolException.class, () -> new Packet.EntityVitals(null, 10, 100));
+        assertThrows(ProtocolException.class, () -> new Packet.EntityVitals(a, 0, 0));
+        assertThrows(ProtocolException.class, () -> new Packet.EntityVitals(a, 10, -50));
+        assertThrows(ProtocolException.class, () -> new Packet.EntityVitals(a, -1, 100));
+        assertThrows(ProtocolException.class, () -> new Packet.EntityVitals(a, 101, 100));
+
+        assertThrows(ProtocolException.class, () -> new Packet.CombatHit(null, b, (short) 0, 10, 90));
+        assertThrows(ProtocolException.class, () -> new Packet.CombatHit(a, null, (short) 0, 10, 90));
+        assertThrows(ProtocolException.class, () -> new Packet.CombatHit(a, b, (short) -1, 10, 90));
+        assertThrows(ProtocolException.class, () -> new Packet.CombatHit(a, b, (short) 0, -5, 90));
+        assertThrows(ProtocolException.class, () -> new Packet.CombatHit(a, b, (short) 0, 10, -1));
+
+        // Forged raw frames
+        byte[] negSkillAttack = ByteBuffer.allocate(4 + 19)
+                .putInt(19).put(PacketType.ATTACK_REQUEST.opcode())
+                .putLong(1L).putLong(2L).putShort((short) -1)
+                .array();
+        assertThrows(ProtocolException.class, () -> PacketCodec.decode(negSkillAttack));
+
+        byte[] overMaxHpVitals = ByteBuffer.allocate(4 + 25)
+                .putInt(25).put(PacketType.ENTITY_VITALS.opcode())
+                .putLong(1L).putLong(2L).putInt(150).putInt(120)
+                .array();
+        assertThrows(ProtocolException.class, () -> PacketCodec.decode(overMaxHpVitals));
+
+        byte[] negDamageHit = ByteBuffer.allocate(4 + 43)
+                .putInt(43).put(PacketType.COMBAT_HIT.opcode())
+                .putLong(1L).putLong(2L).putLong(3L).putLong(4L)
+                .putShort((short) 0).putInt(-10).putInt(50)
+                .array();
+        assertThrows(ProtocolException.class, () -> PacketCodec.decode(negDamageHit));
+
+        // Truncated frames
+        byte[] truncatedAttack = ByteBuffer.allocate(4 + 17)
+                .putInt(17).put(PacketType.ATTACK_REQUEST.opcode())
+                .putLong(1L).putLong(2L) // falta skillId
+                .array();
+        assertThrows(ProtocolException.class, () -> PacketCodec.decode(truncatedAttack));
+
+        byte[] truncatedVitals = ByteBuffer.allocate(4 + 21)
+                .putInt(21).put(PacketType.ENTITY_VITALS.opcode())
+                .putLong(1L).putLong(2L).putInt(100) // falta maxHp
+                .array();
+        assertThrows(ProtocolException.class, () -> PacketCodec.decode(truncatedVitals));
+
+        byte[] truncatedHit = ByteBuffer.allocate(4 + 35)
+                .putInt(35).put(PacketType.COMBAT_HIT.opcode())
+                .putLong(1L).putLong(2L).putLong(3L).putLong(4L).putShort((short) 0) // faltam damage e remHp
+                .array();
+        assertThrows(ProtocolException.class, () -> PacketCodec.decode(truncatedHit));
     }
 }

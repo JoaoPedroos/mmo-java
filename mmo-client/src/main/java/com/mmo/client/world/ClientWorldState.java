@@ -45,6 +45,29 @@ public final class ClientWorldState {
             }
             case Packet.MoveRequest ignored -> {
             }
+            case Packet.AttackRequest ignored -> {
+            }
+            case Packet.EntityVitals vitals -> handleEntityVitals(vitals);
+            case Packet.CombatHit hit -> handleCombatHit(hit);
+        }
+    }
+
+    private void handleEntityVitals(Packet.EntityVitals vitals) {
+        VisualEntity entity = entitiesById.get(vitals.entityId());
+        if (entity != null) {
+            entity.applyVitals(vitals.currentHp(), vitals.maxHp());
+        }
+    }
+
+    private void handleCombatHit(Packet.CombatHit hit) {
+        VisualEntity attacker = entitiesById.get(hit.attackerEntityId());
+        if (attacker != null) {
+            attacker.triggerAttackSwing();
+        }
+        VisualEntity target = entitiesById.get(hit.targetEntityId());
+        if (target != null) {
+            target.triggerHitFlash();
+            target.applyRemainingHp(hit.targetRemainingHp());
         }
     }
 
@@ -118,6 +141,29 @@ public final class ClientWorldState {
         for (int i = 0; i < entities.size(); i++) {
             entities.get(i).interpolate(deltaTime);
         }
+    }
+
+    public VisualEntity findNearestMonster(float maxRange) {
+        VisualEntity local = localPlayer();
+        if (local == null || !Float.isFinite(maxRange) || maxRange <= 0.0f) {
+            return null;
+        }
+        float bestDistSq = maxRange * maxRange;
+        VisualEntity nearest = null;
+        for (int i = 0; i < entities.size(); i++) {
+            VisualEntity candidate = entities.get(i);
+            if (candidate.entityType() != EntityType.MONSTER || candidate.state() != EntityState.ACTIVE) {
+                continue;
+            }
+            float dx = candidate.targetX() - local.targetX();
+            float dz = candidate.targetZ() - local.targetZ();
+            float distSq = (dx * dx) + (dz * dz);
+            if (distSq <= bestDistSq) {
+                bestDistSq = distSq;
+                nearest = candidate;
+            }
+        }
+        return nearest;
     }
 
     public VisualEntity localPlayer() {
