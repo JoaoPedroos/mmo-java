@@ -91,6 +91,7 @@ public final class HudState {
 
     public static final int MAX_LOG_ENTRIES = 6;
     public static final int MAX_FLOATING_TEXTS = 24;
+    public static final float HEAL_COOLDOWN_SECONDS = 8.0f;
     private static final int MAX_TRACKED_SKILLS = 64;
     private static final float BANNER_DURATION_SECONDS = 4.0f;
     private static final float DEFAULT_FLOATING_DURATION = 1.10f;
@@ -101,6 +102,7 @@ public final class HudState {
     private final float[] skillCooldownRemaining = new float[MAX_TRACKED_SKILLS];
     private final float[] skillCooldownTotal = new float[MAX_TRACKED_SKILLS];
 
+    private float healCooldownRemaining = 0.0f;
     private String bannerText = "";
     private float bannerTimer = 0.0f;
 
@@ -128,12 +130,13 @@ public final class HudState {
         LogKind kind;
         if (message.contains("[DESPERTAR") || message.contains("[WORLD BOSS]")) {
             kind = LogKind.AWAKEN;
-        } else if (message.contains("[BAU BOSS]")) {
+        } else if (message.contains("[CURA]")) {
+            triggerHealCooldown();
+            kind = LogKind.BLACKSMITH;
+        } else if (message.contains("[BAU BOSS]") || message.contains("[FERREIRO]")) {
             kind = LogKind.BLACKSMITH;
         } else if (message.contains("[MINERACAO]") || message.contains("Mineracao")) {
             kind = LogKind.MINING;
-        } else if (message.contains("[FERREIRO]")) {
-            kind = LogKind.BLACKSMITH;
         } else if ("Sistema".equalsIgnoreCase(sender)) {
             kind = LogKind.SYSTEM;
         } else {
@@ -141,6 +144,25 @@ public final class HudState {
         }
         String line = "Sistema".equalsIgnoreCase(sender) ? message : (sender + ": " + message);
         pushLog(kind, line);
+    }
+
+    public void triggerHealCooldown() {
+        this.healCooldownRemaining = HEAL_COOLDOWN_SECONDS;
+    }
+
+    public boolean isHealReady() {
+        return healCooldownRemaining <= 0.0f;
+    }
+
+    public float healCooldownRemaining() {
+        return healCooldownRemaining;
+    }
+
+    public float healCooldownRatio() {
+        if (healCooldownRemaining <= 0.0f) {
+            return 0.0f;
+        }
+        return Math.min(1.0f, healCooldownRemaining / HEAL_COOLDOWN_SECONDS);
     }
 
     public void spawnFloatingText(float worldX, float worldY, float worldZ, String text, float r, float g, float b) {
@@ -208,6 +230,9 @@ public final class HudState {
             if (skillCooldownRemaining[i] > 0.0f) {
                 skillCooldownRemaining[i] = Math.max(0.0f, skillCooldownRemaining[i] - deltaTime);
             }
+        }
+        if (healCooldownRemaining > 0.0f) {
+            healCooldownRemaining = Math.max(0.0f, healCooldownRemaining - deltaTime);
         }
         if (bannerTimer > 0.0f) {
             bannerTimer = Math.max(0.0f, bannerTimer - deltaTime);

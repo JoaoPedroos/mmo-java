@@ -187,4 +187,31 @@ class AutoCombatAndHudTest {
         hud.recordServerMessage("Sistema", "[WORLD BOSS] Rei Goblin derrotado! Abra o Bau [E]!");
         assertTrue(hud.hasActiveBanner(), "Aviso de World Boss deve ativar banner na HUD");
     }
+
+    @Test
+    void shouldAutoHealWhenLowHpAndRespectHealCooldown() {
+        UUID playerId = UUID.randomUUID();
+        UUID goblinId = UUID.randomUUID();
+        ClientWorldState world = worldWithPlayerAndGoblin(playerId, goblinId, 2.0f, 0.0f);
+        AutoCombatController auto = new AutoCombatController();
+        HudState hud = new HudState();
+        auto.toggle();
+
+        world.applyPacket(new Packet.EntityVitals(playerId, 160, 200)); // 80% HP
+        assertNull(auto.computeHealRequest(world, hud), "Acima de 55% HP nao deve acionar pocao");
+
+        world.applyPacket(new Packet.EntityVitals(playerId, 90, 200)); // 45% HP
+        Packet.InteractRequest healReq = auto.computeHealRequest(world, hud);
+        assertNotNull(healReq);
+        assertEquals(playerId, healReq.targetEntityId());
+
+        // Mensagem [CURA] do servidor dispara cooldown visual de 8s na HUD
+        hud.recordServerMessage("Sistema", "[CURA] Pocao de Vida! +80 HP (170/200)");
+        assertFalse(hud.isHealReady());
+        assertNull(auto.computeHealRequest(world, hud), "Em cooldown nao deve reenviar pocao");
+
+        hud.update(8.5f);
+        assertTrue(hud.isHealReady());
+        assertNotNull(auto.computeHealRequest(world, hud));
+    }
 }

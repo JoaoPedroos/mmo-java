@@ -1,6 +1,7 @@
 package com.mmo.server.world;
 
 import com.mmo.server.config.SkillCatalog;
+import com.mmo.server.persistence.PlayerSaveData;
 import com.mmo.shared.model.EntityState;
 import com.mmo.shared.model.EntityType;
 
@@ -11,15 +12,18 @@ import java.util.UUID;
 
 public final class PlayerEntity {
 
+    public static final int HP_PER_COMBAT_LEVEL = 20;
+
     private final UUID entityId;
     private final UUID weaponId;
     private final String name;
     private final SessionSender sender;
     private final boolean sealable;
-    private final int maxHp;
+    private final int baseMaxHp;
 
     private EntityState state;
     private int level;
+    private int maxHp;
     private int hp;
 
     private float x;
@@ -36,6 +40,9 @@ public final class PlayerEntity {
     private final int[] skillCooldownTicks = new int[SkillCatalog.MAX_SKILL_ID + 1];
     private final List<Short> unlockedSkillOrder = new ArrayList<>();
     private int interactCooldownTicks;
+    private int healCooldownTicks;
+    private int ticksSinceLastDamage = 200;
+    private int regenPulseTicks = 0;
 
     private int combatLevel = 1;
     private int combatKills = 0;
@@ -50,7 +57,25 @@ public final class PlayerEntity {
             SessionSender sender,
             EntityState initialState,
             int level,
-            int maxHp,
+            int baseMaxHp,
+            boolean sealable,
+            float spawnX,
+            float spawnY,
+            float spawnZ,
+            float spawnYaw
+    ) {
+        this(entityId, UUID.randomUUID(), name, sender, initialState, level, baseMaxHp, sealable,
+                spawnX, spawnY, spawnZ, spawnYaw);
+    }
+
+    public PlayerEntity(
+            UUID entityId,
+            UUID weaponId,
+            String name,
+            SessionSender sender,
+            EntityState initialState,
+            int level,
+            int baseMaxHp,
             boolean sealable,
             float spawnX,
             float spawnY,
@@ -58,19 +83,59 @@ public final class PlayerEntity {
             float spawnYaw
     ) {
         this.entityId = Objects.requireNonNull(entityId, "entityId");
-        this.weaponId = UUID.randomUUID();
+        this.weaponId = Objects.requireNonNull(weaponId, "weaponId");
         this.name = Objects.requireNonNull(name, "name");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.state = Objects.requireNonNull(initialState, "initialState");
-        this.level = level;
-        this.maxHp = maxHp;
-        this.hp = maxHp;
+        this.level = Math.max(1, level);
+        this.baseMaxHp = baseMaxHp;
+        this.maxHp = baseMaxHp;
+        this.hp = this.maxHp;
         this.sealable = sealable;
         this.x = spawnX;
         this.y = spawnY;
         this.z = spawnZ;
         this.yaw = spawnYaw;
         unlockSkill(GameWorld.BASIC_ATTACK_SKILL_ID);
+    }
+
+    public void restoreFromSave(PlayerSaveData save) {
+        if (save == null) {
+            return;
+        }
+        this.combatLevel = Math.max(1, save.combatLevel());
+        this.combatKills = Math.max(0, save.combatKills());
+        this.level = this.combatLevel;
+        this.miningLevel = Math.max(1, save.miningLevel());
+        this.miningCount = Math.max(0, save.miningCount());
+        this.oreBalance = Math.max(0, save.oreBalance());
+        this.weaponRefineLevel = Math.max(0, save.weaponRefineLevel());
+        this.maxHp = baseMaxHp + ((this.combatLevel - 1) * HP_PER_COMBAT_LEVEL);
+        this.hp = this.maxHp;
+
+        for (Short skillId : save.unlockedSkillIds()) {
+            if (skillId != null) {
+                unlockSkill(skillId);
+            }
+        }
+    }
+
+    public PlayerSaveData toSaveData() {
+        return new PlayerSaveData(
+                PlayerSaveData.CURRENT_SCHEMA_VERSION,
+                entityId,
+                weaponId,
+                name,
+                state,
+                sealable,
+                combatLevel,
+                combatKills,
+                miningLevel,
+                miningCount,
+                oreBalance,
+                weaponRefineLevel,
+                unlockedSkillIdsSnapshot()
+        );
     }
 
     public UUID entityId() {
@@ -132,8 +197,34 @@ public final class PlayerEntity {
         this.hp = Math.max(0, Math.min(maxHp, hp));
     }
 
+    public int heal(int amount) {
+        if (amount <= 0 || !isAlive() || hp >= maxHp) {
+            return 0;
+        }
+        int before = hp;
+        hp = Math.min(maxHp, hp + amount);
+        return hp - before;
+    }
+
     public void restoreFullHp() {
         this.hp = maxHp;
+    }
+
+    public void markDamaged() {
+        this.ticksSinceLastDamage = 0;
+    }
+
+    public int ticksSinceLastDamage() {
+        return ticksSinceLastDamage;
+    }
+
+    public boolean advanceRegenPulse(int intervalTicks) {
+        regenPulseTicks++;
+        if (regenPulseTicks >= intervalTicks) {
+            regenPulseTicks = 0;
+            return true;
+        }
+        return false;
     }
 
     public boolean hasSkill(short skillId) {
@@ -178,6 +269,14 @@ public final class PlayerEntity {
         this.interactCooldownTicks = Math.max(0, ticks);
     }
 
+    public int healCooldownTicks() {
+        return healCooldownTicks;
+    }
+
+    public void setHealCooldownTicks(int ticks) {
+        this.healCooldownTicks = Math.max(0, ticks);
+    }
+
     public void decrementCooldowns() {
         for (int i = 0; i < skillCooldownTicks.length; i++) {
             if (skillCooldownTicks[i] > 0) {
@@ -187,12 +286,19 @@ public final class PlayerEntity {
         if (interactCooldownTicks > 0) {
             interactCooldownTicks--;
         }
+        if (healCooldownTicks > 0) {
+            healCooldownTicks--;
+        }
+        if (ticksSinceLastDamage < 10_000) {
+            ticksSinceLastDamage++;
+        }
     }
 
     public void resetCombatCooldowns() {
         for (int i = 0; i < skillCooldownTicks.length; i++) {
             skillCooldownTicks[i] = 0;
         }
+        this.healCooldownTicks = 0;
     }
 
     public int combatLevel() {
@@ -207,8 +313,14 @@ public final class PlayerEntity {
         this.combatKills++;
         int newLevel = 1 + (this.combatKills / Math.max(1, killsPerLevel));
         if (newLevel > this.combatLevel) {
+            int gainedLevels = newLevel - this.combatLevel;
             this.combatLevel = newLevel;
             this.level = newLevel;
+            int bonusHp = gainedLevels * HP_PER_COMBAT_LEVEL;
+            this.maxHp += bonusHp;
+            if (isAlive()) {
+                this.hp = Math.min(this.maxHp, this.hp + bonusHp);
+            }
             return true;
         }
         return false;

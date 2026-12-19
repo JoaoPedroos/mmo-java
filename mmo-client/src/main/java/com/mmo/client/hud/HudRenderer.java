@@ -84,7 +84,7 @@ public final class HudRenderer implements AutoCloseable {
             drawFloatingDamageTexts(screenWidth, screenHeight, hudState, viewProjection);
         }
         drawCharacterStatusCard(playerName, connected, worldState);
-        drawControlsLegend(screenWidth);
+        drawMinimapAndControls(screenWidth, worldState);
         drawTopCenterContext(screenWidth, worldState, hudState);
         drawEventLogPanel(screenHeight, hudState);
         drawBottomActionBar(screenWidth, screenHeight, worldState, hudState, autoCombat, cameraMode);
@@ -164,19 +164,89 @@ public final class HudRenderer implements AutoCloseable {
         drawText(x + 32f, y + 101f, 1.65f, "ACO: " + ore + "   MINER. NV." + minLv, 0.78f, 0.84f, 1.0f, 1.0f);
     }
 
-    private void drawControlsLegend(int screenWidth) {
-        float w = 252f;
-        float h = 116f;
-        float x = screenWidth - w - 18f;
+    private void drawMinimapAndControls(int screenWidth, ClientWorldState worldState) {
+        float mapW = 196f;
+        float mapInner = 168f;
+        float mapH = 196f;
+        float x = screenWidth - mapW - 18f;
         float y = 18f;
 
-        drawPanel(x, y, w, h, 0.06f, 0.08f, 0.12f, 0.76f, 0.45f, 0.52f, 0.64f, 0.75f);
-        drawText(x + 12f, y + 10f, 1.55f, "CONTROLES", 0.95f, 0.84f, 0.46f, 1.0f);
-        drawText(x + 12f, y + 30f, 1.40f, "WASD        : MOVER", 0.88f, 0.92f, 0.96f, 0.95f);
-        drawText(x + 12f, y + 46f, 1.40f, "ESPACO / 1-6: SKILLS", 0.88f, 0.92f, 0.96f, 0.95f);
-        drawText(x + 12f, y + 62f, 1.40f, "E           : MINERAR/REFINAR", 0.88f, 0.92f, 0.96f, 0.95f);
-        drawText(x + 12f, y + 78f, 1.40f, "B           : AUTO-COMBATE", 0.46f, 0.95f, 0.58f, 0.98f);
-        drawText(x + 12f, y + 94f, 1.40f, "V / B.DIR   : CAMERA", 0.88f, 0.92f, 0.96f, 0.95f);
+        drawPanel(x, y, mapW, mapH, 0.06f, 0.08f, 0.12f, 0.86f, 0.86f, 0.72f, 0.32f, 0.90f);
+
+        VisualEntity local = worldState.localPlayer();
+        String coords = (local != null)
+                ? String.format(java.util.Locale.US, "MAPA  %d, %d", Math.round(local.renderX()), Math.round(local.renderZ()))
+                : "MAPA  OFFLINE";
+        drawText(x + 12f, y + 7f, 1.35f, coords, 0.98f, 0.90f, 0.62f, 1.0f);
+
+        float mx = x + 14f;
+        float my = y + 22f;
+        // Fundo verde-floresta do mapa (-40..+40)
+        drawRect(mx, my, mapInner, mapInner, 0.12f, 0.24f, 0.14f, 0.95f);
+
+        // Vila Segura (-1, -1, raio 7.5)
+        float vx = mapCoord(mx, mapInner, -1.0f);
+        float vz = mapCoord(my, mapInner, -1.0f);
+        float vSize = (15.0f / 80.0f) * mapInner;
+        drawRect(vx - vSize * 0.5f, vz - vSize * 0.5f, vSize, vSize, 0.58f, 0.54f, 0.44f, 0.78f);
+
+        // Arena do World Boss (24, -22, raio 8.5)
+        float bx = mapCoord(mx, mapInner, 24.0f);
+        float bz = mapCoord(my, mapInner, -22.0f);
+        float bSize = (17.0f / 80.0f) * mapInner;
+        drawRect(bx - bSize * 0.5f, bz - bSize * 0.5f, bSize, bSize, 0.46f, 0.14f, 0.18f, 0.85f);
+
+        // Entidades em tempo real
+        int count = worldState.entityCount();
+        for (int i = 0; i < count; i++) {
+            VisualEntity e = worldState.entityAt(i);
+            if (e.isLocalPlayer()) {
+                continue;
+            }
+            float ex = mapCoord(mx, mapInner, e.renderX());
+            float ez = mapCoord(my, mapInner, e.renderZ());
+            if (e.isBoss()) {
+                drawRect(ex - 4.5f, ez - 4.5f, 9f, 9f, 1.0f, 0.78f, 0.18f, 1.0f);
+                drawRect(ex - 3.0f, ez - 3.0f, 6f, 6f, 0.96f, 0.16f, 0.20f, 1.0f);
+            } else if (e.isBossChest()) {
+                drawRect(ex - 4.5f, ez - 4.5f, 9f, 9f, 1.0f, 0.92f, 0.24f, 1.0f);
+                drawRect(ex - 2.0f, ez - 2.0f, 4f, 4f, 0.98f, 0.34f, 0.92f, 1.0f);
+            } else if (e.entityType() == EntityType.MONSTER) {
+                drawRect(ex - 2.5f, ez - 2.5f, 5f, 5f, 0.96f, 0.34f, 0.24f, 0.96f);
+            } else if (e.entityType() == EntityType.NPC) {
+                drawRect(ex - 3.0f, ez - 3.0f, 6f, 6f, 0.98f, 0.86f, 0.28f, 1.0f);
+            } else if (e.entityType() == EntityType.RESOURCE_NODE) {
+                drawRect(ex - 2.5f, ez - 2.5f, 5f, 5f, 0.46f, 0.56f, 1.0f, 0.96f);
+            } else {
+                drawRect(ex - 2.5f, ez - 2.5f, 5f, 5f, 0.45f, 0.92f, 0.96f, 0.95f);
+            }
+        }
+
+        // Jogador local sempre por cima no radar (branco com borda azul)
+        if (local != null) {
+            float px = mapCoord(mx, mapInner, local.renderX());
+            float pz = mapCoord(my, mapInner, local.renderZ());
+            drawRect(px - 4.0f, pz - 4.0f, 8f, 8f, 0.12f, 0.62f, 1.0f, 1.0f);
+            drawRect(px - 2.2f, pz - 2.2f, 4.4f, 4.4f, 1.0f, 1.0f, 1.0f, 1.0f);
+        }
+        drawBorder(mx, my, mapInner, mapInner, 1.5f, 0.35f, 0.40f, 0.48f, 0.90f);
+
+        // Painel compacto de controles logo abaixo do minimapa
+        float cy = y + mapH + 8f;
+        float ch = 122f;
+        drawPanel(x, cy, mapW, ch, 0.06f, 0.08f, 0.12f, 0.74f, 0.42f, 0.48f, 0.58f, 0.72f);
+        drawText(x + 10f, cy + 8f, 1.30f, "WASD     : MOVER", 0.88f, 0.92f, 0.96f, 0.95f);
+        drawText(x + 10f, cy + 25f, 1.30f, "1-6/ESP  : SKILLS", 0.88f, 0.92f, 0.96f, 0.95f);
+        drawText(x + 10f, cy + 42f, 1.30f, "Q        : POCAO CURA", 0.38f, 0.96f, 0.58f, 0.98f);
+        drawText(x + 10f, cy + 59f, 1.30f, "E        : BAU/MIN/FER", 0.98f, 0.88f, 0.44f, 0.98f);
+        drawText(x + 10f, cy + 76f, 1.30f, "B        : AUTO-COMBATE", 0.46f, 0.95f, 0.58f, 0.98f);
+        drawText(x + 10f, cy + 93f, 1.30f, "V / B.DIR: CAMERA", 0.88f, 0.92f, 0.96f, 0.95f);
+    }
+
+    private static float mapCoord(float origin, float mapSize, float worldCoord) {
+        float norm = (worldCoord + 40.0f) / 80.0f;
+        float clamped = Math.max(0.03f, Math.min(0.97f, norm));
+        return origin + (clamped * mapSize);
     }
 
     private void drawTopCenterContext(int screenWidth, ClientWorldState worldState, HudState hudState) {
@@ -340,20 +410,39 @@ public final class HudRenderer implements AutoCloseable {
             OrbitalCamera.Mode cameraMode
     ) {
         int slots = 6;
-        float slotSize = 68f;
-        float gap = 8f;
-        float badgeW = 102f;
-        float totalW = (slots * slotSize) + ((slots - 1) * gap) + 14f + badgeW + gap + badgeW;
+        float slotSize = 66f;
+        float gap = 7f;
+        float badgeW = 98f;
+        float healBlockW = slotSize + 12f;
+        float totalW = healBlockW + (slots * slotSize) + ((slots - 1) * gap) + 12f + badgeW + gap + badgeW;
         float startX = (screenWidth - totalW) * 0.5f;
         // Evita sobreposicao com o log no canto inferior esquerdo em telas estreitas
-        float minStartX = 472f;
-        if (startX < minStartX && (minStartX + totalW + 18f) <= screenWidth) {
+        float minStartX = 468f;
+        if (startX < minStartX && (minStartX + totalW + 14f) <= screenWidth) {
             startX = minStartX;
         }
         float y = screenHeight - slotSize - 18f;
 
+        // Slot [Q] Pocao de Vida / Cura (+80 HP, 8s cooldown)
+        drawPanel(startX, y, slotSize, slotSize,
+                0.08f, 0.16f, 0.11f, 0.92f,
+                0.28f, 0.88f, 0.44f, 0.96f);
+        drawRect(startX + 5f, y + 22f, slotSize - 10f, 22f, 0.14f, 0.44f, 0.22f, 0.95f);
+        drawText(startX + 6f, y + 6f, 1.45f, "[Q]", 0.90f, 1.0f, 0.86f, 1.0f);
+        drawText(startX + 10f, y + 27f, 1.40f, "CURA", 1.0f, 1.0f, 1.0f, 1.0f);
+        drawText(startX + 9f, y + 50f, 1.20f, "+80 HP", 0.44f, 0.98f, 0.58f, 0.98f);
+        float healCdRatio = hudState.healCooldownRatio();
+        if (healCdRatio > 0.01f) {
+            float cdH = (slotSize - 4f) * healCdRatio;
+            drawRect(startX + 2f, y + (slotSize - 2f - cdH), slotSize - 4f, cdH,
+                    0.02f, 0.03f, 0.06f, 0.74f);
+            String cdText = String.format(java.util.Locale.US, "%.1fs", hudState.healCooldownRemaining());
+            drawText(startX + 15f, y + 26f, 1.6f, cdText, 1.0f, 0.92f, 0.40f, 1.0f);
+        }
+
+        float skillsStartX = startX + healBlockW;
         for (int i = 0; i < slots; i++) {
-            float sx = startX + (i * (slotSize + gap));
+            float sx = skillsStartX + (i * (slotSize + gap));
             Short skillId = (i == 0) ? Short.valueOf((short) 0) : worldState.unlockedSkillAtSlot(i);
 
             if (skillId != null) {
@@ -390,7 +479,7 @@ public final class HudRenderer implements AutoCloseable {
         }
 
         // Badge AUTO-COMBATE [B]
-        float autoX = startX + (slots * slotSize) + ((slots - 1) * gap) + 14f;
+        float autoX = skillsStartX + (slots * slotSize) + ((slots - 1) * gap) + 12f;
         boolean autoOn = autoCombat.isEnabled();
         if (autoOn) {
             drawPanel(autoX, y, badgeW, slotSize,

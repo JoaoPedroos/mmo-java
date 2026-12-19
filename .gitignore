@@ -10,3 +10,5 @@ out/
 *.db
 *.sqlite
 .env
+data/saves/
+mmo-player.cfg

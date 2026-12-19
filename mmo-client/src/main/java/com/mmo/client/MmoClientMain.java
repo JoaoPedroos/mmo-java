@@ -20,8 +20,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Objects;
-import java.util.concurrent.ThreadLocalRandom;
 
 import static org.lwjgl.glfw.GLFW.*;
 
@@ -36,13 +38,14 @@ public final class MmoClientMain {
     private static final float CLIENT_INTERACT_SCAN_RANGE = 3.5f; // Servidor valida alcance exato de mineracao/ferreiro
     private static final float HP_BAR_BG_WIDTH = 1.24f;
     private static final float HP_BAR_FILL_WIDTH = 1.16f;
+    private static final Path PROFILE_FILE = Path.of("mmo-player.cfg");
 
     public static void main(String[] args) {
         String host = args.length >= 1 ? args[0] : MmoTcpClient.DEFAULT_HOST;
         int port = args.length >= 2 ? Integer.parseInt(args[1]) : MmoTcpClient.DEFAULT_PORT;
         String playerName = args.length >= 3
                 ? args[2]
-                : "Hero" + ThreadLocalRandom.current().nextInt(1000, 9999);
+                : loadOrCreatePlayerName();
 
         OrbitalCamera camera = new OrbitalCamera();
         ClientWorldState worldState = new ClientWorldState();
@@ -54,7 +57,7 @@ public final class MmoClientMain {
 
         String baseTitle = tcpClient != null
                 ? playerName + " @ " + host + ":" + port
-                : "MMO Engine 3D - Sprint 8 (Preview Offline)";
+                : "MMO Engine 3D - Sprint 9 (Preview Offline)";
 
         try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode(), null, false), camera);
              ShaderProgram shader = ShaderProgram.createStylizedToonShader();
@@ -188,11 +191,15 @@ public final class MmoClientMain {
 
                     interactSendTimer += deltaTime;
                     if (tcpClient.isConnected() && interactSendTimer >= INTERACT_INPUT_INTERVAL) {
-                        if (sendInteractIntentIfPressed(window, worldState, tcpClient)) {
-                            interactSendTimer = 0.0f;
-                        } else {
-                            interactSendTimer = INTERACT_INPUT_INTERVAL;
+                        boolean sentInteract = sendInteractIntentIfPressed(window, worldState, tcpClient);
+                        if (!sentInteract && autoCombat.isEnabled()) {
+                            Packet.InteractRequest autoHeal = autoCombat.computeHealRequest(worldState, hudState);
+                            if (autoHeal != null) {
+                                tcpClient.send(autoHeal);
+                                sentInteract = true;
+                            }
                         }
+                        interactSendTimer = sentInteract ? 0.0f : INTERACT_INPUT_INTERVAL;
                     }
 
                     worldState.update(deltaTime);
@@ -443,14 +450,37 @@ public final class MmoClientMain {
     private static void drainNetworkPackets(MmoTcpClient tcpClient, ClientWorldState worldState, HudState hudState) {
         Packet packet;
         while ((packet = tcpClient.pollPacket()) != null) {
+            int prevLocalHp = -1;
+            if (packet instanceof Packet.EntityVitals vitals
+                    && vitals.entityId().equals(worldState.localPlayerId())) {
+                VisualEntity local = worldState.localPlayer();
+                if (local != null && local.hasVitals()) {
+                    prevLocalHp = local.currentHp();
+                }
+            }
             worldState.applyPacket(packet);
             switch (packet) {
                 case Packet.LoginSuccess login -> {
-                    hudState.pushLog(HudState.LogKind.SYSTEM, "Bem-vindo! Aperte B para Auto-Combate ou E para minerar.");
+                    hudState.pushLog(HudState.LogKind.SYSTEM, "Bem-vindo! [B] Auto-Combate | [Q] Cura | [E] Bau/Minerar");
                     System.out.println(
                             "[mmo-client] Login confirmado: entityId=" + login.playerEntityId()
                                     + " tick=" + login.serverTick()
                     );
+                }
+                case Packet.EntityVitals vitals -> {
+                    if (prevLocalHp > 0 && vitals.currentHp() > prevLocalHp) {
+                        VisualEntity local = worldState.localPlayer();
+                        if (local != null) {
+                            int gained = vitals.currentHp() - prevLocalHp;
+                            hudState.spawnFloatingText(
+                                    local.renderX(),
+                                    2.05f,
+                                    local.renderZ(),
+                                    "+" + gained + " HP",
+                                    0.32f, 0.98f, 0.46f
+                            );
+                        }
+                    }
                 }
                 case Packet.EntitySpawn spawn -> System.out.println(
                         "[mmo-client] Spawn " + spawn.entityType() + " '" + spawn.name()
@@ -538,6 +568,13 @@ public final class MmoClientMain {
             ClientWorldState worldState,
             MmoTcpClient tcpClient
     ) {
+        if (window.isKeyPressed(GLFW_KEY_Q)) {
+            VisualEntity local = worldState.localPlayer();
+            if (local != null && local.hasVitals() && local.currentHp() < local.maxHp()) {
+                tcpClient.send(new Packet.InteractRequest(local.entityId()));
+                return true;
+            }
+        }
         if (!window.isKeyPressed(GLFW_KEY_E)) {
             return false;
         }
@@ -654,6 +691,22 @@ public final class MmoClientMain {
                             + " (" + e.getMessage() + "). Usando modelo procedural de fallback."
             );
             return null;
+        }
+    }
+
+    private static String loadOrCreatePlayerName() {
+        try {
+            if (Files.isRegularFile(PROFILE_FILE)) {
+                String saved = Files.readString(PROFILE_FILE, StandardCharsets.UTF_8).trim();
+                if (!saved.isBlank() && saved.length() <= 24) {
+                    return saved;
+                }
+            }
+            String defaultName = "Heroi";
+            Files.writeString(PROFILE_FILE, defaultName + System.lineSeparator(), StandardCharsets.UTF_8);
+            return defaultName;
+        } catch (IOException ignored) {
+            return "Heroi";
         }
     }
 }

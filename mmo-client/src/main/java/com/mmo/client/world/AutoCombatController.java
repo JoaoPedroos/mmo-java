@@ -96,6 +96,23 @@ public final class AutoCombatController {
         return new Packet.AttackRequest(target.entityId(), bestSkill);
     }
 
+    /**
+     * Quando o Combate Automatico esta ligado e o HP cai para <= 55%, aciona a Pocao de Vida [Q].
+     */
+    public Packet.InteractRequest computeHealRequest(ClientWorldState worldState, HudState hudState) {
+        if (!enabled || worldState == null) {
+            return null;
+        }
+        VisualEntity local = worldState.localPlayer();
+        if (local == null || !local.hasVitals() || local.hpRatio() > 0.55f) {
+            return null;
+        }
+        if (hudState != null && !hudState.isHealReady()) {
+            return null;
+        }
+        return new Packet.InteractRequest(local.entityId());
+    }
+
     private static short selectBestReadySkill(ClientWorldState worldState, HudState hudState) {
         Packet.PlayerProgression prog = worldState.progression();
         if (prog == null || prog.unlockedSkillIds().isEmpty()) {

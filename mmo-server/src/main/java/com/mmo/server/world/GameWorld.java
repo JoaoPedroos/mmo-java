@@ -10,6 +10,8 @@ import com.mmo.server.config.WorldConfig.PositionConfig;
 import com.mmo.server.config.WorldConfig.SpawnConfig;
 import com.mmo.server.config.WorldConfig.WorldBounds;
 import com.mmo.server.config.WorldConfig.WorldObjectConfig;
+import com.mmo.server.persistence.PlayerRepository;
+import com.mmo.server.persistence.PlayerSaveData;
 import com.mmo.shared.model.EntityState;
 import com.mmo.shared.model.EntityType;
 import com.mmo.shared.protocol.Packet;
@@ -20,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -35,16 +38,25 @@ public final class GameWorld {
     public static final int SUPPORTED_PROTOCOL_VERSION = 1;
     public static final short BASIC_ATTACK_SKILL_ID = 0;
     public static final String ROLE_BOSS_CHEST = "BOSS_CHEST";
+    public static final int SELF_HEAL_AMOUNT = 80;
+    public static final int SELF_HEAL_COOLDOWN_MS = 8000;
     private static final String SYSTEM_SENDER = "Sistema";
     private static final float POSITION_EPSILON_SQ = 1e-6f;
     private static final float TWO_PI = (float) (Math.PI * 2.0);
     private static final int BOSS_CHEST_LIFETIME_TICKS = 1200; // 60s a 20 ticks/s
     private static final float BOSS_CHEST_RANGE_SQ = 3.2f * 3.2f;
+    private static final float VILLAGE_SAFE_CENTER_X = -1.0f;
+    private static final float VILLAGE_SAFE_CENTER_Z = -1.0f;
+    private static final float VILLAGE_SAFE_RADIUS_SQ = 7.5f * 7.5f;
+    private static final int VILLAGE_REGEN_PER_SEC = 15;
+    private static final int FIELD_REGEN_PER_SEC = 5;
+    private static final int OUT_OF_COMBAT_TICKS = 60; // 3s sem sofrer dano
 
     private final WorldConfig config;
     private final SkillCatalog skillCatalog;
     private final EconomyConfig economy;
     private final Random random;
+    private final PlayerRepository playerRepository;
     private final int tickRateHz;
     private final float fixedDeltaSeconds;
     private final float groundY;
@@ -56,6 +68,7 @@ public final class GameWorld {
     private final int miningCooldownTicks;
     private final float blacksmithRangeSq;
     private final int refineCooldownTicks;
+    private final int selfHealCooldownTicks;
 
     private final ConcurrentLinkedQueue<ServerCommand> commandQueue = new ConcurrentLinkedQueue<>();
     private final List<PlayerEntity> players = new ArrayList<>();
@@ -69,18 +82,23 @@ public final class GameWorld {
     private long currentTick = 0L;
 
     public GameWorld(WorldConfig config) {
-        this(config, loadDefaultSkillCatalog(config), new Random());
+        this(config, loadDefaultSkillCatalog(config), new Random(), PlayerRepository.noOp());
     }
 
     public GameWorld(WorldConfig config, Random random) {
-        this(config, loadDefaultSkillCatalog(config), random);
+        this(config, loadDefaultSkillCatalog(config), random, PlayerRepository.noOp());
     }
 
     public GameWorld(WorldConfig config, SkillCatalog skillCatalog, Random random) {
+        this(config, skillCatalog, random, PlayerRepository.noOp());
+    }
+
+    public GameWorld(WorldConfig config, SkillCatalog skillCatalog, Random random, PlayerRepository playerRepository) {
         this.config = Objects.requireNonNull(config, "config");
         this.skillCatalog = Objects.requireNonNull(skillCatalog, "skillCatalog");
         this.economy = config.economy();
         this.random = Objects.requireNonNull(random, "random");
+        this.playerRepository = Objects.requireNonNull(playerRepository, "playerRepository");
         this.tickRateHz = config.world().tickRateHz();
         this.fixedDeltaSeconds = 1.0f / tickRateHz;
         this.groundY = config.world().groundY();
@@ -94,9 +112,16 @@ public final class GameWorld {
         this.miningCooldownTicks = msToTicks(economy.miningCooldownMs());
         this.blacksmithRangeSq = economy.blacksmithInteractRange() * economy.blacksmithInteractRange();
         this.refineCooldownTicks = msToTicks(economy.refineCooldownMs());
+        this.selfHealCooldownTicks = msToTicks(SELF_HEAL_COOLDOWN_MS);
 
         spawnInitialMobs();
         spawnInitialWorldObjects();
+    }
+
+    public void saveAllPlayersAsync() {
+        for (int i = 0; i < players.size(); i++) {
+            playerRepository.saveAsync(players.get(i).toSaveData());
+        }
     }
 
     private static SkillCatalog loadDefaultSkillCatalog(WorldConfig config) {
@@ -311,7 +336,16 @@ public final class GameWorld {
             return;
         }
 
-        UUID playerId = login.requestedPlayerId() != null ? login.requestedPlayerId() : UUID.randomUUID();
+        Optional<PlayerSaveData> savedOpt = playerRepository.loadByName(login.clientName());
+        if (savedOpt.isPresent() && savedOpt.get().state() != EntityState.ACTIVE) {
+            // Personagens persistidos como SEALED (NFT selado) ou BANNED nao podem entrar no mundo.
+            login.sender().close();
+            return;
+        }
+
+        UUID playerId = login.requestedPlayerId() != null
+                ? login.requestedPlayerId()
+                : (savedOpt.isPresent() ? savedOpt.get().entityId() : UUID.randomUUID());
         if (playersById.containsKey(playerId)) {
             login.sender().close();
             return;
@@ -322,19 +356,28 @@ public final class GameWorld {
         float spawnX = bounds.clampX(spawn.x());
         float spawnZ = bounds.clampZ(spawn.z());
 
+        UUID weaponId = savedOpt.isPresent() ? savedOpt.get().weaponId() : UUID.randomUUID();
+        boolean sealable = savedOpt.isPresent() ? savedOpt.get().sealable() : defaults.sealable();
+
         PlayerEntity player = new PlayerEntity(
                 playerId,
+                weaponId,
                 login.clientName(),
                 login.sender(),
                 login.initialState(),
                 defaults.level(),
                 defaults.maxHp(),
-                defaults.sealable(),
+                sealable,
                 spawnX,
                 groundY,
                 spawnZ,
                 spawn.yaw()
         );
+        if (savedOpt.isPresent()) {
+            player.restoreFromSave(savedOpt.get());
+        } else {
+            playerRepository.saveAsync(player.toSaveData());
+        }
 
         players.add(player);
         playersBySession.put(login.sessionId(), player);
@@ -356,6 +399,15 @@ public final class GameWorld {
         );
         player.sender().send(newPlayerVitals);
         sendProgression(player);
+        if (savedOpt.isPresent()) {
+            sendSystemMessage(
+                    player,
+                    "[SAVE] Personagem carregado! Nv." + player.combatLevel()
+                            + " | Arma +" + player.weaponRefineLevel()
+                            + " | Aco:" + player.oreBalance()
+                            + " | Skills:" + player.unlockedSkillCount()
+            );
+        }
 
         // 2. Envia entidades ja presentes no mundo (outros jogadores, mobs vivos, NPCs e veios)
         Packet.EntitySpawn newPlayerSpawn = new Packet.EntitySpawn(
@@ -519,7 +571,12 @@ public final class GameWorld {
         }
 
         if (leveledUp) {
-            sendSystemMessage(killer, "Maestria de Combate subiu para Nv." + killer.combatLevel() + "!");
+            broadcast(new Packet.EntityVitals(killer.entityId(), killer.hp(), killer.maxHp()));
+            sendSystemMessage(
+                    killer,
+                    "Maestria de Combate subiu para Nv." + killer.combatLevel()
+                            + "! (+20 HP Max: " + killer.maxHp() + ")"
+            );
         }
         if (oreDrop > 0) {
             sendSystemMessage(killer, killedMob.name() + " dropou +" + oreDrop + " Aco Sombrio (Total: " + killer.oreBalance() + ")");
@@ -622,6 +679,13 @@ public final class GameWorld {
         if (player == null || !player.isActive() || !player.isAlive()) {
             return;
         }
+
+        // Interagir consigo mesmo (tecla Q) aciona Pocao de Vida / Cura autoritativa
+        if (interact.targetEntityId().equals(player.entityId())) {
+            handleSelfHeal(player);
+            return;
+        }
+
         if (player.interactCooldownTicks() > 0) {
             return;
         }
@@ -651,6 +715,22 @@ public final class GameWorld {
             }
             handleBlacksmithRefine(player, dx, dz, distSq);
         }
+    }
+
+    private void handleSelfHeal(PlayerEntity player) {
+        if (player.healCooldownTicks() > 0 || player.hp() >= player.maxHp()) {
+            return;
+        }
+        int healed = player.heal(SELF_HEAL_AMOUNT);
+        if (healed <= 0) {
+            return;
+        }
+        player.setHealCooldownTicks(selfHealCooldownTicks);
+        broadcast(new Packet.EntityVitals(player.entityId(), player.hp(), player.maxHp()));
+        sendSystemMessage(
+                player,
+                "[CURA] Pocao de Vida! +" + healed + " HP (" + player.hp() + "/" + player.maxHp() + ")"
+        );
     }
 
     private void handleBossChestOpen(PlayerEntity player, WorldObjectEntity chest, float dx, float dz, float distSq) {
@@ -827,6 +907,7 @@ public final class GameWorld {
     }
 
     private void sendProgression(PlayerEntity player) {
+        playerRepository.saveAsync(player.toSaveData());
         player.sender().send(new Packet.PlayerProgression(
                 player.combatLevel(),
                 player.combatKills(),
@@ -848,6 +929,7 @@ public final class GameWorld {
         if (removed == null) {
             return;
         }
+        playerRepository.saveAsync(removed.toSaveData());
         playersById.remove(removed.entityId());
         players.remove(removed);
         broadcast(new Packet.EntityDespawn(removed.entityId()));
@@ -857,13 +939,34 @@ public final class GameWorld {
         PlayerEntity player = playersById.get(update.playerId());
         if (player != null) {
             player.setState(update.newState());
+            playerRepository.saveAsync(player.toSaveData());
         }
     }
 
     private void updatePlayers() {
         for (int i = 0; i < players.size(); i++) {
             PlayerEntity player = players.get(i);
-            if (!player.isActive() || !player.isAlive() || !player.hasPendingMove()) {
+            if (!player.isActive() || !player.isAlive()) {
+                continue;
+            }
+
+            // Regeneracao passiva de HP (1 pulso/segundo: rapida na Vila Segura, suave fora de combate)
+            if (player.hp() < player.maxHp() && player.advanceRegenPulse(tickRateHz)) {
+                float vdx = player.x() - VILLAGE_SAFE_CENTER_X;
+                float vdz = player.z() - VILLAGE_SAFE_CENTER_Z;
+                boolean inVillage = ((vdx * vdx) + (vdz * vdz)) <= VILLAGE_SAFE_RADIUS_SQ;
+                int regen = 0;
+                if (inVillage) {
+                    regen = VILLAGE_REGEN_PER_SEC;
+                } else if (player.ticksSinceLastDamage() >= OUT_OF_COMBAT_TICKS) {
+                    regen = FIELD_REGEN_PER_SEC;
+                }
+                if (regen > 0 && player.heal(regen) > 0) {
+                    broadcast(new Packet.EntityVitals(player.entityId(), player.hp(), player.maxHp()));
+                }
+            }
+
+            if (!player.hasPendingMove()) {
                 continue;
             }
 
@@ -1008,6 +1111,7 @@ public final class GameWorld {
             int damage = template.attackDamage();
             int remainingHp = Math.max(0, target.hp() - damage);
             target.setHp(remainingHp);
+            target.markDamaged();
             mob.setAttackCooldownTicks(msToTicks(template.attackCooldownMs()));
 
             broadcast(new Packet.CombatHit(
