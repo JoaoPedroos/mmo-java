@@ -78,7 +78,9 @@ class GlbModelLoaderTest {
     }
 
     @Test
-    void shouldRejectTruncatedOrInvalidMagicGlbBytes() {
+    void shouldRejectTruncatedOrInvalidMagicGlbBytes() throws IOException {
+        var sceneParts = GlbModelLoader.loadSceneFromResource("/assets/mobs/goblin_scout.glb");
+        assertEquals(1, sceneParts.size(), "Cena do Goblin deve conter 1 malha otimizada");
         assertThrows(IOException.class, () -> GlbModelLoader.loadFromBytes(new byte[4]));
         assertThrows(IOException.class, () -> GlbModelLoader.loadFromBytes("NOT_A_GLB_FILE_1234567890".getBytes()));
         assertThrows(IOException.class, () -> GlbModelLoader.loadFromResource("/assets/mobs/nao_existe.glb"));

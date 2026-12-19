@@ -518,8 +518,9 @@ public final class GameWorld {
         switch (cmd) {
             case "/ajuda", "/help" -> sendSystemMessage(
                     player,
-                    "[COMANDOS] /classe <guerreiro|minerador|ferreiro|lendario> | /forjar | /equipar | /vender <preco> | /mercado | /comprar <id>"
+                    "[COMANDOS] /classe <guerreiro|minerador|ferreiro|lendario> | /forjar | /equipar | /vender <preco> | /mercado | /comprar <id> | /status"
             );
+            case "/status", "/mochila" -> sendBackpackStatus(player);
             case "/classe", "/class" -> handleClassCommand(player, parts.length >= 2 ? parts[1] : null);
             case "/forjar", "/forge" -> handleForgeWeaponCommand(player);
             case "/equipar", "/equip" -> handleEquipWeaponCommand(player);
@@ -528,6 +529,19 @@ public final class GameWorld {
             case "/comprar", "/buy" -> handleMarketBuyCommand(player, parts.length >= 2 ? parts[1] : null);
             default -> sendSystemMessage(player, "Comando desconhecido: " + cmd + ". Use /ajuda");
         }
+    }
+
+    private void sendBackpackStatus(PlayerEntity player) {
+        ForgedWeapon eq = player.equippedForgedWeapon();
+        ForgedWeapon st = player.stashedForgedWeapon();
+        String eqStr = eq != null ? (eq.rarity() + " " + eq.name() + " (+" + eq.bonusAttack() + ")") : "Nenhuma";
+        String stStr = st != null ? (st.rarity() + " " + st.name() + " (+" + st.bonusAttack() + ")") : "Vazia";
+        sendSystemMessage(
+                player,
+                "[MOCHILA] Equip:" + eqStr
+                        + " | Mochila:" + stStr
+                        + " | MinVendaNv:" + economy.minMarketSellLevel()
+        );
     }
 
     private void handleClassCommand(PlayerEntity player, String arg) {
@@ -615,6 +629,7 @@ public final class GameWorld {
         );
         player.setStashedForgedWeapon(forged);
         sendProgression(player);
+        sendBackpackStatus(player);
 
         if ("LENDARIA".equals(rarity)) {
             broadcast(new Packet.ChatMessage(
@@ -634,7 +649,7 @@ public final class GameWorld {
     private void handleEquipWeaponCommand(PlayerEntity player) {
         ForgedWeapon stashed = player.takeStashedForgedWeapon();
         if (stashed == null) {
-            sendSystemMessage(player, "[FORJA] Nenhuma arma forjada na mochila. Use /forjar ou /comprar <id>.");
+            sendSystemMessage(player, "[FORJA] Nenhuma arma na mochila. Use /forjar ou /comprar <id>.");
             return;
         }
         ForgedWeapon previous = player.equippedForgedWeapon();
@@ -643,6 +658,7 @@ public final class GameWorld {
             player.setStashedForgedWeapon(previous);
         }
         sendProgression(player);
+        sendBackpackStatus(player);
         sendSystemMessage(
                 player,
                 "[FORJA] Equipou [" + stashed.rarity() + "] " + stashed.name()
@@ -652,6 +668,16 @@ public final class GameWorld {
     }
 
     private void handleMarketSellCommand(PlayerEntity player, String priceArg) {
+        int effectiveLevel = Math.max(player.combatLevel(), player.miningLevel());
+        int minLevel = economy.minMarketSellLevel();
+        if (effectiveLevel < minLevel) {
+            sendSystemMessage(
+                    player,
+                    "[MERCADO] Venda bloqueada: precisa de Nv." + minLevel
+                            + " (Combate ou Mineracao) para anunciar no Mercado! (Seu nivel: " + effectiveLevel + ")"
+            );
+            return;
+        }
         if (priceArg == null) {
             sendSystemMessage(player, "[MERCADO] Use: /vender <preco_em_aco>");
             return;
@@ -671,7 +697,7 @@ public final class GameWorld {
         // Remove atomicamente da mochila antes de listar (anti-duplicacao)
         ForgedWeapon toSell = player.takeStashedForgedWeapon();
         if (toSell == null) {
-            sendSystemMessage(player, "[MERCADO] Voce nao tem arma forjada na mochila para vender (/forjar).");
+            sendSystemMessage(player, "[MERCADO] Voce nao tem arma na mochila para vender (/forjar ou Bau Boss).");
             return;
         }
 
@@ -684,21 +710,22 @@ public final class GameWorld {
         );
         marketListings.add(listing);
         sendProgression(player);
+        sendBackpackStatus(player);
 
         broadcast(new Packet.ChatMessage(
                 SYSTEM_SENDER,
                 "[MERCADO] #" + listing.listingId() + " [" + toSell.rarity() + "] " + toSell.name()
-                        + " (+" + toSell.bonusAttack() + " ATK) por " + price + " Aco (" + player.name()
-                        + ") -> /comprar " + listing.listingId()
+                        + " (+" + toSell.bonusAttack() + " ATK) | " + price + " Aco | Vend: " + player.name()
         ));
     }
 
     private void handleMarketListCommand(PlayerEntity player) {
+        sendSystemMessage(player, "[MERCADO_SYNC] Total:" + marketListings.size() + " | MinVendaNv:" + economy.minMarketSellLevel());
         if (marketListings.isEmpty()) {
-            sendSystemMessage(player, "[MERCADO] Nenhum item a venda. Ferreiros podem usar /forjar e /vender <preco>!");
+            sendSystemMessage(player, "[MERCADO] Nenhum item a venda. Jogadores Nv." + economy.minMarketSellLevel() + "+ podem anunciar!");
             return;
         }
-        int limit = Math.min(5, marketListings.size());
+        int limit = Math.min(6, marketListings.size());
         for (int i = 0; i < limit; i++) {
             MarketListing m = marketListings.get(i);
             sendSystemMessage(
@@ -1098,12 +1125,23 @@ public final class GameWorld {
             boolean lvl1 = player.recordMobKill(economy.killsPerCombatLevel());
             boolean lvl2 = player.recordMobKill(economy.killsPerCombatLevel());
             player.addOre(6);
+            ForgedWeapon bossDrop = new ForgedWeapon(
+                    UUID.randomUUID(),
+                    "Clava do Rei Goblin",
+                    "RARA",
+                    12,
+                    "World Boss",
+                    true
+            );
+            player.setStashedForgedWeapon(bossDrop);
             sendProgression(player);
+            sendBackpackStatus(player);
             sendSystemMessage(
                     player,
-                    "[BAU BOSS] Essencia do Chefe! +2 Maestria de Combate e +6 Aco Sombrio!"
+                    "[BAU BOSS] Clava do Rei Goblin (+12 ATK) +6 Aco! Abra [I] para equipar ou vender!"
             );
             if (lvl1 || lvl2) {
+                broadcast(new Packet.EntityVitals(player.entityId(), player.hp(), player.maxHp()));
                 sendSystemMessage(player, "Maestria de Combate subiu para Nv." + player.combatLevel() + "!");
             }
         }

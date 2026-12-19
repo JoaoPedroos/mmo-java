@@ -1,6 +1,7 @@
 package com.mmo.client.engine;
 
 import com.mmo.client.engine.camera.OrbitalCamera;
+import com.mmo.client.hud.HudModalManager;
 import org.lwjgl.glfw.GLFWErrorCallback;
 import org.lwjgl.opengl.GL;
 
@@ -22,8 +23,17 @@ public final class EngineWindow implements AutoCloseable {
     private boolean rightMousePressed;
     private double lastMouseX;
     private double lastMouseY;
+    private double cursorX;
+    private double cursorY;
     private boolean firstMouseSample = true;
+
     private boolean autoCombatTogglePending = false;
+    private boolean escapePressedPending = false;
+    private HudModalManager.ModalType modalTogglePending = null;
+
+    private boolean leftClickPending = false;
+    private float leftClickX;
+    private float leftClickY;
 
     private boolean chatInputActive = false;
     private final StringBuilder chatBuffer = new StringBuilder(MAX_CHAT_INPUT_CHARS);
@@ -77,12 +87,48 @@ public final class EngineWindow implements AutoCloseable {
         }
     }
 
+    public void requestClose() {
+        glfwSetWindowShouldClose(handle, true);
+    }
+
     public boolean consumeAutoCombatToggle() {
         if (autoCombatTogglePending) {
             autoCombatTogglePending = false;
             return true;
         }
         return false;
+    }
+
+    public boolean consumeEscapePressed() {
+        if (escapePressedPending) {
+            escapePressedPending = false;
+            return true;
+        }
+        return false;
+    }
+
+    public HudModalManager.ModalType consumeModalToggle() {
+        HudModalManager.ModalType pending = modalTogglePending;
+        modalTogglePending = null;
+        return pending;
+    }
+
+    public boolean consumeLeftClick(float[] outXY) {
+        if (!leftClickPending) {
+            return false;
+        }
+        leftClickPending = false;
+        outXY[0] = leftClickX;
+        outXY[1] = leftClickY;
+        return true;
+    }
+
+    public float mouseX() {
+        return (float) cursorX;
+    }
+
+    public float mouseY() {
+        return (float) cursorY;
     }
 
     public boolean isChatInputActive() {
@@ -138,16 +184,26 @@ public final class EngineWindow implements AutoCloseable {
                 return;
             }
 
-            if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
-                glfwSetWindowShouldClose(win, true);
-            } else if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) && action == GLFW_PRESS) {
+            if (action != GLFW_PRESS) {
+                return;
+            }
+
+            if (key == GLFW_KEY_ESCAPE) {
+                escapePressedPending = true;
+            } else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) {
                 chatInputActive = true;
                 chatBuffer.setLength(0);
-            } else if (key == GLFW_KEY_V && action == GLFW_PRESS) {
+            } else if (key == GLFW_KEY_V) {
                 OrbitalCamera.Mode activeMode = camera.toggleMode();
                 System.out.println("[mmo-client] Camera alternada para: " + activeMode);
-            } else if (key == GLFW_KEY_B && action == GLFW_PRESS) {
+            } else if (key == GLFW_KEY_B) {
                 autoCombatTogglePending = true;
+            } else if (key == GLFW_KEY_C) {
+                modalTogglePending = HudModalManager.ModalType.CLASSES;
+            } else if (key == GLFW_KEY_I) {
+                modalTogglePending = HudModalManager.ModalType.FORGE;
+            } else if (key == GLFW_KEY_M) {
+                modalTogglePending = HudModalManager.ModalType.MARKET;
             }
         });
 
@@ -155,10 +211,16 @@ public final class EngineWindow implements AutoCloseable {
             if (button == GLFW_MOUSE_BUTTON_RIGHT) {
                 rightMousePressed = (action == GLFW_PRESS);
                 firstMouseSample = true;
+            } else if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+                leftClickPending = true;
+                leftClickX = (float) cursorX;
+                leftClickY = (float) cursorY;
             }
         });
 
         glfwSetCursorPosCallback(handle, (win, xpos, ypos) -> {
+            this.cursorX = xpos;
+            this.cursorY = ypos;
             if (!rightMousePressed) {
                 return;
             }

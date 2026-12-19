@@ -71,7 +71,10 @@ public final class HudRenderer implements AutoCloseable {
             HudState hudState,
             AutoCombatController autoCombat,
             OrbitalCamera.Mode cameraMode,
-            Matrix4f viewProjection
+            Matrix4f viewProjection,
+            HudModalManager modalManager,
+            float mouseX,
+            float mouseY
     ) {
         if (screenWidth <= 0 || screenHeight <= 0) {
             return;
@@ -88,6 +91,9 @@ public final class HudRenderer implements AutoCloseable {
         drawTopCenterContext(screenWidth, worldState, hudState);
         drawEventLogPanel(screenHeight, hudState);
         drawBottomActionBar(screenWidth, screenHeight, worldState, hudState, autoCombat, cameraMode);
+        if (modalManager != null) {
+            drawModalsAndQuickMenu(screenWidth, screenHeight, worldState, hudState, modalManager, mouseX, mouseY);
+        }
 
         if (vertexCount == 0) {
             return;
@@ -528,6 +534,155 @@ public final class HudRenderer implements AutoCloseable {
                 0.48f, 0.72f, 0.96f, 0.90f);
         drawText(camX + 14f, y + 12f, 1.50f, "CAM [V]", 0.86f, 0.92f, 1.0f, 1.0f);
         drawText(camX + 10f, y + 39f, 1.45f, topDown ? "TOP-DOWN" : "LIVRE 3D", 0.58f, 0.86f, 1.0f, 1.0f);
+    }
+
+    private void drawModalsAndQuickMenu(
+            int screenWidth,
+            int screenHeight,
+            ClientWorldState worldState,
+            HudState hudState,
+            HudModalManager modalManager,
+            float mouseX,
+            float mouseY
+    ) {
+        List<HudModalManager.UiButton> buttons = modalManager.buildButtons(screenWidth, screenHeight);
+
+        // 1. Sempre desenha os 3 botoes rapidos [C] CLASSES | [I] FORJA | [M] MERCADO
+        HudModalManager.ModalType active = modalManager.activeModal();
+        for (int i = 0; i < Math.min(3, buttons.size()); i++) {
+            HudModalManager.UiButton b = buttons.get(i);
+            boolean selected = (i == 0 && active == HudModalManager.ModalType.CLASSES)
+                    || (i == 1 && active == HudModalManager.ModalType.FORGE)
+                    || (i == 2 && active == HudModalManager.ModalType.MARKET);
+            boolean hover = b.contains(mouseX, mouseY);
+            drawUiButton(b, hover, selected);
+        }
+
+        if (active == HudModalManager.ModalType.NONE) {
+            return;
+        }
+
+        // Fundo escurecido leve atras do modal
+        drawRect(0f, 0f, screenWidth, screenHeight, 0.02f, 0.03f, 0.06f, 0.42f);
+
+        float mx = (screenWidth - HudModalManager.MODAL_W) * 0.5f;
+        float my = (screenHeight - HudModalManager.MODAL_H) * 0.5f;
+        drawPanel(mx, my, HudModalManager.MODAL_W, HudModalManager.MODAL_H,
+                0.07f, 0.09f, 0.14f, 0.96f,
+                0.92f, 0.76f, 0.30f, 0.98f);
+        drawRect(mx + 2f, my + 2f, HudModalManager.MODAL_W - 4f, 44f, 0.12f, 0.14f, 0.22f, 0.95f);
+
+        switch (active) {
+            case CLASSES -> {
+                drawText(mx + 18f, my + 15f, 1.85f, "CLASSES EVOLUIVEIS   (ATUAL: " + hudState.playerClassLabel() + ")",
+                        0.98f, 0.90f, 0.54f, 1.0f);
+                drawClassRow(mx, my + 62f, "GUERREIRO", "+20% Dano de Combate  |  +30 HP Max", "Requisito: Livre", 0.95f, 0.48f, 0.42f);
+                drawClassRow(mx, my + 128f, "MINERADOR", "+2 Aco Sombrio extra por coleta  |  +10 HP Max", "Requisito: Livre", 0.56f, 0.78f, 1.0f);
+                drawClassRow(mx, my + 194f, "FERREIRO", "+15% Sucesso Refino  |  Libera Forja de Armas", "Requisito: Miner. Nv.2 ou 6 Aco", 0.42f, 0.96f, 0.78f);
+                drawClassRow(mx, my + 260f, "FERREIRO LENDARIO (SECRETA)", "+25% Dano | +50 HP | +20% Refino | 2.5x Lendaria", "Requisito: Arma +5 ou Skill Mitica", 1.0f, 0.80f, 0.22f);
+            }
+            case FORGE -> {
+                Packet.PlayerProgression prog = worldState.progression();
+                int ore = prog != null ? prog.oreBalance() : 0;
+                int effLv = prog != null ? Math.max(prog.combatLevel(), prog.miningLevel()) : 1;
+                drawText(mx + 18f, my + 15f, 1.85f, "FORJA & MOCHILA   (ACO SOMBRIO: " + ore + ")",
+                        0.98f, 0.90f, 0.54f, 1.0f);
+
+                drawPanel(mx + 22f, my + 60f, HudModalManager.MODAL_W - 44f, 102f,
+                        0.09f, 0.11f, 0.17f, 0.94f, 0.42f, 0.48f, 0.62f, 0.85f);
+                drawText(mx + 34f, my + 74f, 1.55f, "EQUIPADA: " + modalManager.equippedWeaponText(), 0.98f, 0.88f, 0.46f, 1.0f);
+                drawText(mx + 34f, my + 104f, 1.55f, "MOCHILA : " + modalManager.stashedWeaponText(), 0.68f, 0.94f, 1.0f, 1.0f);
+                drawText(mx + 34f, my + 134f, 1.35f, "CLASSE: " + hudState.playerClassLabel() + "  (Ferreiros podem forjar armas com UUID unico)",
+                        0.76f, 0.82f, 0.90f, 0.95f);
+
+                // Secao de Venda no Mercado com indicador de nivel minimo
+                boolean canSell = effLv >= modalManager.minMarketSellLevel();
+                String sellHeader = canSell
+                        ? "ANUNCIAR ARMA DA MOCHILA NO MERCADO GLOBAL (LIBERADO NV." + effLv + ")"
+                        : "VENDA NO MERCADO BLOQUEADA: EXIGE NV." + modalManager.minMarketSellLevel() + " (COMBATE OU MINERACAO)";
+                drawText(mx + 22f, my + 246f, 1.35f, sellHeader,
+                        canSell ? 0.46f : 0.98f, canSell ? 0.96f : 0.46f, canSell ? 0.58f : 0.42f, 1.0f);
+
+                drawPanel(mx + 74f, my + 278f, 108f, 38f, 0.08f, 0.10f, 0.15f, 0.95f, 0.52f, 0.58f, 0.72f, 0.90f);
+                drawText(mx + 92f, my + 290f, 1.65f, modalManager.sellPriceOre() + " ACO", 1.0f, 0.92f, 0.42f, 1.0f);
+
+                drawText(mx + 22f, my + 336f, 1.30f, "Dica: World Boss tambem dropa armas negociaveis para qualquer classe vender!",
+                        0.72f, 0.78f, 0.88f, 0.90f);
+            }
+            case MARKET -> {
+                Packet.PlayerProgression prog = worldState.progression();
+                int ore = prog != null ? prog.oreBalance() : 0;
+                drawText(mx + 18f, my + 15f, 1.85f, "MERCADO GLOBAL   (SEU ACO: " + ore + ")",
+                        0.98f, 0.90f, 0.54f, 1.0f);
+                drawText(mx + 22f, my + 52f, 1.30f, "Jogadores Nv." + modalManager.minMarketSellLevel()
+                                + "+ podem vender armas da mochila em [I] FORJA.",
+                        0.76f, 0.84f, 0.94f, 0.95f);
+
+                List<HudModalManager.MarketItem> items = modalManager.marketItems();
+                if (items.isEmpty()) {
+                    drawPanel(mx + 22f, my + 90f, HudModalManager.MODAL_W - 44f, 110f,
+                            0.09f, 0.11f, 0.16f, 0.90f, 0.36f, 0.42f, 0.54f, 0.80f);
+                    drawText(mx + 44f, my + 126f, 1.55f, "Nenhum item listado no momento.", 0.88f, 0.90f, 0.95f, 0.95f);
+                    drawText(mx + 44f, my + 154f, 1.35f, "Ferreiros ou cacadores de World Boss Nv." + modalManager.minMarketSellLevel()
+                            + "+ podem anunciar em [I]!", 0.68f, 0.78f, 0.90f, 0.90f);
+                } else {
+                    int maxRows = Math.min(5, items.size());
+                    float rowY = my + 74f;
+                    float rowH = 54f;
+                    for (int i = 0; i < maxRows; i++) {
+                        HudModalManager.MarketItem item = items.get(i);
+                        float ry = rowY + (i * rowH);
+                        drawPanel(mx + 22f, ry, HudModalManager.MODAL_W - 44f, 48f,
+                                0.10f, 0.12f, 0.18f, 0.94f, 0.48f, 0.54f, 0.68f, 0.85f);
+                        String title = "#" + item.id() + " [" + item.rarity() + "] " + item.name() + " (+" + item.bonusAtk() + " ATK)";
+                        drawText(mx + 32f, ry + 8f, 1.45f, HudState.sanitizeAscii(title), 1.0f, 0.92f, 0.54f, 1.0f);
+                        String sub = "Preco: " + item.priceOre() + " Aco   |   Vendedor: " + item.sellerName();
+                        drawText(mx + 32f, ry + 28f, 1.30f, HudState.sanitizeAscii(sub), 0.74f, 0.86f, 1.0f, 0.95f);
+                    }
+                }
+            }
+            case NONE -> {
+            }
+        }
+
+        // Desenha todos os botoes clicaveis do modal (indice 3 em diante)
+        for (int i = 3; i < buttons.size(); i++) {
+            HudModalManager.UiButton b = buttons.get(i);
+            boolean hover = b.contains(mouseX, mouseY);
+            drawUiButton(b, hover, false);
+        }
+    }
+
+    private void drawClassRow(float mx, float ry, String title, String bonus, String req, float r, float g, float b) {
+        drawPanel(mx + 22f, ry, HudModalManager.MODAL_W - 44f, 58f,
+                0.10f, 0.12f, 0.18f, 0.94f, r * 0.75f, g * 0.75f, b * 0.75f, 0.90f);
+        drawText(mx + 34f, ry + 7f, 1.50f, title, r, g, b, 1.0f);
+        drawText(mx + 34f, ry + 26f, 1.25f, bonus, 0.90f, 0.94f, 0.98f, 0.95f);
+        drawText(mx + 34f, ry + 42f, 1.20f, req, 0.70f, 0.76f, 0.84f, 0.90f);
+    }
+
+    private void drawUiButton(HudModalManager.UiButton b, boolean hover, boolean active) {
+        float bgR = active ? 0.20f : (hover ? 0.18f : 0.10f);
+        float bgG = active ? 0.28f : (hover ? 0.24f : 0.13f);
+        float bgB = active ? 0.18f : (hover ? 0.34f : 0.20f);
+        float bdR = active ? 0.98f : (hover ? 0.98f : 0.56f);
+        float bdG = active ? 0.82f : (hover ? 0.84f : 0.64f);
+        float bdB = active ? 0.26f : (hover ? 0.34f : 0.78f);
+
+        if ("CLOSE".equals(b.actionId())) {
+            bgR = hover ? 0.62f : 0.38f;
+            bgG = 0.12f;
+            bgB = 0.14f;
+            bdR = 0.98f;
+            bdG = 0.40f;
+            bdB = 0.38f;
+        }
+        drawPanel(b.x(), b.y(), b.w(), b.h(), bgR, bgG, bgB, 0.95f, bdR, bdG, bdB, 0.98f);
+        float scale = b.h() >= 36f ? 1.40f : 1.30f;
+        float tw = textWidth(b.label(), scale);
+        float tx = b.x() + Math.max(4f, (b.w() - tw) * 0.5f);
+        float ty = b.y() + Math.max(4f, (b.h() - (8f * scale)) * 0.5f);
+        drawText(tx, ty, scale, b.label(), 0.98f, 0.98f, 0.94f, 1.0f);
     }
 
     private void drawPanel(

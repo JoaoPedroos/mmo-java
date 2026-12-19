@@ -117,6 +117,16 @@ class ClassForgeAndMarketTest {
         assertTrue(forged.sealable());
         assertTrue(forged.bonusAttack() >= 4);
 
+        // Nivel minimo de venda no Mercado (Nv.2): jogador Nv.1 deve ser bloqueado!
+        world.enqueue(new ServerCommand.Chat(smithSession, "/vender 15"));
+        world.tick();
+        assertNotNull(smith.stashedForgedWeapon(), "Jogador Nv.1 nao pode vender no Mercado");
+        assertTrue(world.marketListingsSnapshot().isEmpty());
+
+        // Apos atingir Nv.2 (ex: 6 minerios / Mineracao Nv.2), venda no Mercado e liberada
+        smith.recordMining(6, 6);
+        assertEquals(2, smith.miningLevel());
+
         // Coloca a arma a venda no Mercado por 15 Aco Sombrio
         world.enqueue(new ServerCommand.Chat(smithSession, "/vender 15"));
         world.tick();
@@ -126,6 +136,15 @@ class ClassForgeAndMarketTest {
         MarketListing listing = world.marketListingsSnapshot().get(0);
         assertEquals(1, listing.listingId());
         assertEquals(forged.itemId(), listing.weapon().itemId());
+
+        // /mercado retorna sync estruturado com nivel minimo e itens listados
+        buyerSender.sent.clear();
+        world.enqueue(new ServerCommand.Chat(buyerSession, "/mercado"));
+        world.tick();
+        assertTrue(buyerSender.sent.stream().anyMatch(p ->
+                p instanceof Packet.ChatMessage c && c.message().contains("[MERCADO_SYNC]")));
+        assertTrue(buyerSender.sent.stream().anyMatch(p ->
+                p instanceof Packet.ChatMessage c && c.message().contains("[MERCADO] #1")));
 
         // Anti-dupe: tentar vender novamente com mochila vazia nao cria 2o anuncio
         world.enqueue(new ServerCommand.Chat(smithSession, "/vender 15"));

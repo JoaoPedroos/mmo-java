@@ -234,7 +234,8 @@ public record WorldConfig(
             float blacksmithInteractRange,
             int refineCooldownMs,
             int refineBaseOreCost,
-            int refineOreCostPerLevel
+            int refineOreCostPerLevel,
+            int minMarketSellLevel
     ) {
         public EconomyConfig {
             requirePositiveFinite("miningRange", miningRange);
@@ -244,10 +245,13 @@ public record WorldConfig(
                     || refineCooldownMs <= 0 || refineBaseOreCost <= 0 || refineOreCostPerLevel < 0) {
                 throw new IllegalArgumentException("Parametros de economia invalidos");
             }
+            if (minMarketSellLevel <= 0) {
+                minMarketSellLevel = 2;
+            }
         }
 
         public static EconomyConfig defaults() {
-            return new EconomyConfig(3.0f, 1200, 2, 6, 2, 1, 3.2f, 800, 3, 2);
+            return new EconomyConfig(3.0f, 1200, 2, 6, 2, 1, 3.2f, 800, 3, 2, 2);
         }
     }
 

@@ -4,10 +4,12 @@ import com.mmo.client.engine.EngineWindow;
 import com.mmo.client.engine.camera.OrbitalCamera;
 import com.mmo.client.engine.graphics.GlbModelData;
 import com.mmo.client.engine.graphics.GlbModelLoader;
+import com.mmo.client.engine.graphics.GlbScene;
 import com.mmo.client.engine.graphics.Mesh;
 import com.mmo.client.engine.graphics.ShaderProgram;
 import com.mmo.client.engine.graphics.StylizedModels;
 import com.mmo.client.engine.graphics.TexturedMesh;
+import com.mmo.client.hud.HudModalManager;
 import com.mmo.client.hud.HudRenderer;
 import com.mmo.client.hud.HudState;
 import com.mmo.client.net.MmoTcpClient;
@@ -23,6 +25,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 
 import static org.lwjgl.glfw.GLFW.*;
@@ -51,18 +54,20 @@ public final class MmoClientMain {
         ClientWorldState worldState = new ClientWorldState();
         worldState.setLocalPlayerName(playerName);
         HudState hudState = new HudState();
+        HudModalManager modalManager = new HudModalManager();
         AutoCombatController autoCombat = new AutoCombatController();
 
         MmoTcpClient tcpClient = tryConnect(host, port, playerName, hudState);
 
         String baseTitle = tcpClient != null
                 ? playerName + " @ " + host + ":" + port
-                : "MMO Engine 3D - Sprint 9 (Preview Offline)";
+                : "MMO Engine 3D - Sprint 11 (Preview Offline)";
 
         try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode(), null, false), camera);
              ShaderProgram shader = ShaderProgram.createStylizedToonShader();
              ShaderProgram texturedShader = ShaderProgram.createTexturedToonShader();
              HudRenderer hudRenderer = new HudRenderer();
+             GlbScene medievalMapScene = tryLoadGlbScene("/assets/maps/medieval_map.glb");
              Mesh terrainMesh = new Mesh(StylizedModels.createStarterTerrain(20, 2.0f));
              Mesh localHeroMesh = new Mesh(StylizedModels.createHeroMesh(true));
              Mesh remoteHeroMesh = new Mesh(StylizedModels.createHeroMesh(false));
@@ -125,17 +130,46 @@ public final class MmoClientMain {
             float attackSendTimer = ATTACK_INPUT_INTERVAL;
             float interactSendTimer = INTERACT_INPUT_INTERVAL;
             boolean disconnectLogged = false;
+            float[] clickXY = new float[2];
             double lastTime = glfwGetTime();
 
             System.out.println(
-                    "[mmo-client] Controles: WASD mover | ESPACO/1..6 skills | E minerar/refinar"
-                            + " | B auto-combate | Botao Direito camera | V alternar camera"
+                    "[mmo-client] Controles: WASD mover | ESPACO/1..6 skills | Q cura | E bau/minerar/refinar"
+                            + " | C classes | I forja | M mercado | B auto-combate | ENTER chat | V camera"
             );
 
             while (!window.shouldClose()) {
                 double now = glfwGetTime();
                 float deltaTime = (float) Math.min(now - lastTime, 0.1);
                 lastTime = now;
+
+                if (window.consumeEscapePressed()) {
+                    if (modalManager.isOpen()) {
+                        modalManager.close();
+                    } else {
+                        window.requestClose();
+                        break;
+                    }
+                }
+
+                HudModalManager.ModalType modalToggle = window.consumeModalToggle();
+                if (modalToggle != null) {
+                    String syncCmd = modalManager.toggleModal(modalToggle);
+                    if (syncCmd != null && tcpClient != null && tcpClient.isConnected()) {
+                        tcpClient.send(new Packet.ChatMessage(playerName, syncCmd));
+                    }
+                }
+
+                if (window.consumeLeftClick(clickXY)) {
+                    String clickCmd = modalManager.handleClick(clickXY[0], clickXY[1], window.getWidth(), window.getHeight());
+                    if (clickCmd != null) {
+                        if (tcpClient != null && tcpClient.isConnected()) {
+                            tcpClient.send(new Packet.ChatMessage(playerName, clickCmd));
+                        } else {
+                            hudState.pushLog(HudState.LogKind.SYSTEM, "Conecte ao servidor para usar Classes/Forja/Mercado.");
+                        }
+                    }
+                }
 
                 hudState.setChatInput(window.isChatInputActive(), window.chatInputText());
                 String submittedChat = window.consumeSubmittedChat();
@@ -159,7 +193,7 @@ public final class MmoClientMain {
                 hudState.update(deltaTime);
 
                 if (tcpClient != null) {
-                    drainNetworkPackets(tcpClient, worldState, hudState);
+                    drainNetworkPackets(tcpClient, worldState, hudState, modalManager);
                     if (!tcpClient.isConnected() && !disconnectLogged) {
                         autoCombat.disable();
                         hudState.pushLog(HudState.LogKind.SYSTEM, "Desconectado do servidor.");
@@ -253,22 +287,34 @@ public final class MmoClientMain {
                 shader.setUniform3f("uCameraPos", camera.getPosition());
                 shader.setUniform3f("uFogColor", fogColor);
 
-                // 1. Terreno estilizado (planicie iniciante)
-                shader.setUniform1i("uUnlit", 0);
-                shader.setUniformMatrix4f("uModel", identityModel);
-                terrainMesh.render();
+                // 1 & 2. Mapa Medieval .glb (se presente) ou Terreno & Cenario estilizado padrao
+                if (medievalMapScene != null) {
+                    texturedShader.bind();
+                    texturedShader.setUniformMatrix4f("uView", viewMatrix);
+                    texturedShader.setUniformMatrix4f("uProjection", camera.getProjectionMatrix());
+                    texturedShader.setUniform3f("uLightDir", lightDir);
+                    texturedShader.setUniform3f("uCameraPos", camera.getPosition());
+                    texturedShader.setUniform3f("uFogColor", fogColor);
+                    texturedShader.setUniform1i("uAlbedoTex", 0);
+                    texturedShader.setUniformMatrix4f("uModel", identityModel);
+                    medievalMapScene.render();
+                    shader.bind();
+                } else {
+                    shader.setUniform1i("uUnlit", 0);
+                    shader.setUniformMatrix4f("uModel", identityModel);
+                    terrainMesh.render();
 
-                // 2. Cenario estilizado (Pilares de ruinas, Arvores da floresta e Forja do Ferreiro)
-                for (Matrix4f pillarModel : pillarModels) {
-                    shader.setUniformMatrix4f("uModel", pillarModel);
-                    pillarMesh.render();
+                    for (Matrix4f pillarModel : pillarModels) {
+                        shader.setUniformMatrix4f("uModel", pillarModel);
+                        pillarMesh.render();
+                    }
+                    for (Matrix4f treeModel : treeModels) {
+                        shader.setUniformMatrix4f("uModel", treeModel);
+                        treeMesh.render();
+                    }
+                    shader.setUniformMatrix4f("uModel", forgeModel);
+                    forgeMesh.render();
                 }
-                for (Matrix4f treeModel : treeModels) {
-                    shader.setUniformMatrix4f("uModel", treeModel);
-                    treeMesh.render();
-                }
-                shader.setUniformMatrix4f("uModel", forgeModel);
-                forgeMesh.render();
 
                 // 3. Entidades sincronizadas + sombras + barras de HP 3D
                 if (tcpClient != null) {
@@ -397,7 +443,7 @@ public final class MmoClientMain {
 
                 shader.unbind();
 
-                // 4. HUD 2D em tela (Numeros de Dano 3D->2D, HP, Hotbar 1..6, World Boss, Auto-Combate [B])
+                // 4. HUD 2D em tela (Numeros de Dano, HP, Hotbar, World Boss, Modais Clicaveis [C/I/M])
                 camera.getProjectionMatrix().mul(viewMatrix, viewProjection);
                 hudRenderer.render(
                         window.getWidth(),
@@ -408,7 +454,10 @@ public final class MmoClientMain {
                         hudState,
                         autoCombat,
                         activeMode,
-                        viewProjection
+                        viewProjection,
+                        modalManager,
+                        window.mouseX(),
+                        window.mouseY()
                 );
 
                 window.endFrame();
@@ -457,7 +506,12 @@ public final class MmoClientMain {
         }
     }
 
-    private static void drainNetworkPackets(MmoTcpClient tcpClient, ClientWorldState worldState, HudState hudState) {
+    private static void drainNetworkPackets(
+            MmoTcpClient tcpClient,
+            ClientWorldState worldState,
+            HudState hudState,
+            HudModalManager modalManager
+    ) {
         Packet packet;
         while ((packet = tcpClient.pollPacket()) != null) {
             int prevLocalHp = -1;
@@ -471,7 +525,7 @@ public final class MmoClientMain {
             worldState.applyPacket(packet);
             switch (packet) {
                 case Packet.LoginSuccess login -> {
-                    hudState.pushLog(HudState.LogKind.SYSTEM, "Bem-vindo! [B] Auto-Combate | [Q] Cura | [E] Bau/Minerar");
+                    hudState.pushLog(HudState.LogKind.SYSTEM, "Bem-vindo! [C] Classes | [I] Forja | [M] Mercado | [B] Auto");
                     System.out.println(
                             "[mmo-client] Login confirmado: entityId=" + login.playerEntityId()
                                     + " tick=" + login.serverTick()
@@ -525,6 +579,7 @@ public final class MmoClientMain {
                     System.out.println("[COMBATE] " + line);
                 }
                 case Packet.ChatMessage chat -> {
+                    modalManager.onServerMessage(chat.message());
                     hudState.recordServerMessage(chat.sender(), chat.message());
                     System.out.println("[" + chat.sender() + "] " + chat.message());
                 }
@@ -699,6 +754,26 @@ public final class MmoClientMain {
             System.err.println(
                     "[mmo-client] Aviso: falha ao carregar " + resourcePath
                             + " (" + e.getMessage() + "). Usando modelo procedural de fallback."
+            );
+            return null;
+        }
+    }
+
+    private static GlbScene tryLoadGlbScene(String resourcePath) {
+        if (MmoClientMain.class.getResource(resourcePath) == null) {
+            return null;
+        }
+        try {
+            List<GlbModelData> parts = GlbModelLoader.loadSceneFromResource(resourcePath);
+            GlbScene scene = new GlbScene(parts);
+            System.out.println(
+                    "[mmo-client] Mapa 3D GLB carregado: " + resourcePath + " (" + scene.partCount() + " malhas)"
+            );
+            return scene;
+        } catch (Exception e) {
+            System.err.println(
+                    "[mmo-client] Aviso: falha ao carregar mapa " + resourcePath
+                            + " (" + e.getMessage() + "). Usando terreno procedural."
             );
             return null;
         }

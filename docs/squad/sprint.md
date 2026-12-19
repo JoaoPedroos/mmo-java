@@ -1,8 +1,8 @@
 # Quadro da Sprint - mmo-java
 
 ## Sprint Ativa
-- **Sprint:** Sprint 10 - Chat In-Game (`[Enter]`), Classes Evoluiveis (Overgeared), Forja de Armas & Mercado Global de Aco Sombrio — **CONCLUIDA / APROVADA**
-- **Objetivo:** Habilitar chat interativo digitavel dentro da janela OpenGL (`[Enter]`), sistema autoritativo de **Classes** (`Aprendiz`, `Guerreiro`, `Minerador`, `Ferreiro` e classe secreta `Ferreiro Lendario`), **Forja de Armas** com `UUID` unico (`sealable=true`) e raridades `COMUM`..`LENDARIA`, e **Mercado Global atomico** entre jogadores usando Aco Sombrio (com anti-duplicacao, anti-self-buy e credito automatico mesmo para vendedores offline).
+- **Sprint:** Sprint 11 - Modais Clicaveis (`[C]` Classes, `[I]` Forja & Mochila, `[M]` Mercado Global), Gate de Nivel Minimo para Venda & Loader Multi-Malha `.glb` — **CONCLUIDA / APROVADA**
+- **Objetivo:** Adicionar janelas MMORPG interativas por clique e atalho (`[C]`/`[I]`/`[M]` + 3 botoes rapidos na HUD), aplicar regra autoritativa de nivel minimo para vender no Mercado (`minMarketSellLevel = 2` configuravel em `data/entities.json`), adicionar arma negociavel no Bau do World Boss para que qualquer classe participe do Mercado, e evoluir o carregador `.glb` para cenas multi-malha/multi-material ja plugado para `/assets/maps/medieval_map.glb`.
 
 ## Historico de Sprints Concluidas
 - **[Sprint 1 & 2]** Monorepo Gradle, `mmo-shared` inicial e `mmo-client` OpenGL 3.3 com camera orbital concluidos.
@@ -14,4 +14,5 @@
 - **[Sprint 7.5 - APROVADA]** Carregador glTF 2.0 `.glb` puro em Java + textura `STBImage` e modelo 3D real do Goblin otimizado (94/94 testes, commit `1edd84b`).
 - **[Sprint 8 - APROVADA]** World Boss `Rei Goblin`, Bau do World Boss (`[E]`) com 22% chance de Despertar Skill entre outros saques + anti-duplicacao, Vila Inicial/Arena do Boss, 4 Goblins, 3 veios e numeros de dano flutuantes 3D->2D (96/96 testes, commit `8a821d6`).
 - **[Sprint 9 - APROVADA]** Persistencia JSON assincrona/atomica (`UUID` + `EntityState`), Pocao de Cura `[Q]` (+ Auto-Cura no `[B]`), regeneracao na Vila Segura, HP escalando por Maestria de Combate e Minimapa MMORPG ao vivo (100/100 testes, commit `d3c0125`).
-- **[Sprint 10 - APROVADA]** Chat in-game `[Enter]`, Classes evoluiveis (`Guerreiro`, `Minerador`, `Ferreiro`, `Ferreiro Lendario`), Forja de Armas (`UUID` + raridades) e Mercado atomico de Aco Sombrio entre jogadores (104/104 testes).
+- **[Sprint 10 - APROVADA]** Chat in-game `[Enter]`, Classes evoluiveis (`Guerreiro`, `Minerador`, `Ferreiro`, `Ferreiro Lendario`), Forja de Armas (`UUID` + raridades) e Mercado atomico de Aco Sombrio entre jogadores (104/104 testes, commit `67ed8fd`).
+- **[Sprint 11 - APROVADA]** Modais clicaveis `[C]` Classes, `[I]` Forja & Mochila (`-5`/`+5` preco) e `[M]` Mercado Global (`COMPRAR`), gate de nivel minimo para venda no Mercado (`minMarketSellLevel = 2`), drop negociavel no Bau do World Boss e carregador `.glb` multi-malha pronto para `/assets/maps/medieval_map.glb` (106/106 testes).

@@ -21,7 +21,8 @@
     "blacksmithInteractRange": 3.2,
     "refineCooldownMs": 800,
     "refineBaseOreCost": 3,
-    "refineOreCostPerLevel": 2
+    "refineOreCostPerLevel": 2,
+    "minMarketSellLevel": 2
   },
   "playerDefaults": {
     "entityType": "PLAYER",

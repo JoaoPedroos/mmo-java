@@ -147,6 +147,9 @@ public final class HudState {
         if (message == null || message.isBlank()) {
             return;
         }
+        if (message.startsWith("[MERCADO_SYNC]") || message.startsWith("[MOCHILA]")) {
+            return;
+        }
         updateClassLabelFromMessage(message);
         LogKind kind;
         if (message.contains("[DESPERTAR") || message.contains("[WORLD BOSS]")) {
