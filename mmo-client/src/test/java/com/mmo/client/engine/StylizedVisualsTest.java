@@ -28,15 +28,21 @@ class StylizedVisualsTest {
 
         // Alterna para Top-Down Arcade
         assertEquals(OrbitalCamera.Mode.TOP_DOWN_ARCADE, camera.toggleMode());
-        // Tentativa de girar mouse no modo Top-Down deve ser ignorada
-        camera.rotate(2.0f, -1.0f);
-
         for (int i = 0; i < 120; i++) {
             camera.update(1.0f / 60.0f);
         }
         assertEquals(OrbitalCamera.TOP_DOWN_PITCH_RAD, camera.getPitchRad(), 1e-2f);
         assertEquals(OrbitalCamera.TOP_DOWN_YAW_RAD, camera.getYawRad(), 1e-2f);
         assertEquals(OrbitalCamera.TOP_DOWN_DEFAULT_DISTANCE, camera.getDistance(), 0.05f);
+
+        // No modo Top-Down, yaw continua travado mas pitch pode inclinar dentro dos limites (40..76 graus)
+        camera.rotate(2.0f, 5.0f);
+        assertEquals(OrbitalCamera.TOP_DOWN_YAW_RAD, camera.getYawRad(), 1e-2f);
+        assertEquals(OrbitalCamera.TOP_DOWN_MAX_PITCH_RAD, camera.getPitchRad(), 1e-4f);
+
+        camera.rotate(-2.0f, -5.0f);
+        assertEquals(OrbitalCamera.TOP_DOWN_YAW_RAD, camera.getYawRad(), 1e-2f);
+        assertEquals(OrbitalCamera.TOP_DOWN_MIN_PITCH_RAD, camera.getPitchRad(), 1e-4f);
 
         // Zoom continua funcionando dentro dos limites do modo Top-Down
         camera.zoom(-50.0f);
