@@ -182,6 +182,73 @@ public final class ShaderProgram implements AutoCloseable {
         return new ShaderProgram(vertex, fragment);
     }
 
+    /**
+     * Shader estilizado com textura albedo 2D (modelos .glb) integrado a luz e neblina do mundo.
+     */
+    public static ShaderProgram createTexturedToonShader() {
+        String vertex = """
+                #version 330 core
+                layout (location = 0) in vec3 aPos;
+                layout (location = 1) in vec3 aNormal;
+                layout (location = 2) in vec2 aTexCoord;
+
+                uniform mat4 uModel;
+                uniform mat4 uView;
+                uniform mat4 uProjection;
+
+                out vec3 vWorldNormal;
+                out vec3 vWorldPos;
+                out vec2 vTexCoord;
+
+                void main() {
+                    vec4 worldPos = uModel * vec4(aPos, 1.0);
+                    vWorldPos = worldPos.xyz;
+                    vWorldNormal = normalize(mat3(uModel) * aNormal);
+                    vTexCoord = aTexCoord;
+                    gl_Position = uProjection * uView * worldPos;
+                }
+                """;
+
+        String fragment = """
+                #version 330 core
+                in vec3 vWorldNormal;
+                in vec3 vWorldPos;
+                in vec2 vTexCoord;
+
+                uniform sampler2D uAlbedoTex;
+                uniform vec3 uLightDir;
+                uniform vec3 uCameraPos;
+                uniform vec3 uFogColor;
+
+                out vec4 FragColor;
+
+                void main() {
+                    vec3 albedo = texture(uAlbedoTex, vTexCoord).rgb;
+                    vec3 n = normalize(vWorldNormal);
+                    vec3 l = normalize(uLightDir);
+                    float ndotl = dot(n, l);
+
+                    // Iluminacao suave semi-estilizada para preservar detalhes da textura do .glb
+                    float lit = mix(0.58, 1.12, smoothstep(-0.25, 0.85, ndotl));
+
+                    vec3 viewDir = normalize(uCameraPos - vWorldPos);
+                    float rim = 1.0 - max(dot(n, viewDir), 0.0);
+                    float rimFactor = smoothstep(0.65, 0.95, rim) * 0.14;
+
+                    vec3 shadowTint = mix(vec3(0.88, 0.92, 1.0), vec3(1.0), smoothstep(0.0, 0.25, ndotl));
+                    vec3 finalColor = albedo * lit * shadowTint + vec3(rimFactor);
+
+                    float dist = length(uCameraPos - vWorldPos);
+                    float fogFactor = clamp((dist - 55.0) / 85.0, 0.0, 0.72);
+                    finalColor = mix(finalColor, uFogColor, fogFactor);
+
+                    FragColor = vec4(clamp(finalColor, 0.0, 1.0), 1.0);
+                }
+                """;
+
+        return new ShaderProgram(vertex, fragment);
+    }
+
     public void bind() {
         glUseProgram(programId);
     }

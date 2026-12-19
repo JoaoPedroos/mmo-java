@@ -2,9 +2,12 @@ package com.mmo.client;
 
 import com.mmo.client.engine.EngineWindow;
 import com.mmo.client.engine.camera.OrbitalCamera;
+import com.mmo.client.engine.graphics.GlbModelData;
+import com.mmo.client.engine.graphics.GlbModelLoader;
 import com.mmo.client.engine.graphics.Mesh;
 import com.mmo.client.engine.graphics.ShaderProgram;
 import com.mmo.client.engine.graphics.StylizedModels;
+import com.mmo.client.engine.graphics.TexturedMesh;
 import com.mmo.client.hud.HudRenderer;
 import com.mmo.client.hud.HudState;
 import com.mmo.client.net.MmoTcpClient;
@@ -55,11 +58,13 @@ public final class MmoClientMain {
 
         try (EngineWindow window = new EngineWindow(1280, 720, formatWindowTitle(baseTitle, camera.getMode(), null, false), camera);
              ShaderProgram shader = ShaderProgram.createStylizedToonShader();
+             ShaderProgram texturedShader = ShaderProgram.createTexturedToonShader();
              HudRenderer hudRenderer = new HudRenderer();
              Mesh terrainMesh = new Mesh(StylizedModels.createStarterTerrain(20, 2.0f));
              Mesh localHeroMesh = new Mesh(StylizedModels.createHeroMesh(true));
              Mesh remoteHeroMesh = new Mesh(StylizedModels.createHeroMesh(false));
              Mesh goblinMesh = new Mesh(StylizedModels.createGoblinMesh());
+             TexturedMesh goblinGlbMesh = tryLoadTexturedGlb("/assets/mobs/goblin_scout.glb");
              Mesh npcMesh = new Mesh(StylizedModels.createNpcMesh());
              Mesh oreVeinMesh = new Mesh(StylizedModels.createOreVeinMesh());
              Mesh pillarMesh = new Mesh(StylizedModels.createRuinsPillarMesh());
@@ -240,10 +245,15 @@ public final class MmoClientMain {
                         shadowMesh.render();
                     }
 
-                    // 3b. Modelos 3D estilizados (Heroi, Goblin, Ferreiro, Veio de Aco Sombrio)
+                    // 3b. Modelos 3D estilizados (Heroi, Ferreiro, Veio de Aco Sombrio e fallback de Goblin)
                     shader.setUniform1i("uUnlit", 0);
+                    boolean hasTexturedMonsters = false;
                     for (int i = 0; i < entityCount; i++) {
                         VisualEntity entity = worldState.entityAt(i);
+                        if (entity.entityType() == EntityType.MONSTER && goblinGlbMesh != null) {
+                            hasTexturedMonsters = true;
+                            continue;
+                        }
                         float yOffset = entity.walkBobY() + entity.hitPopY();
                         entityModel.identity()
                                 .translate(entity.renderX(), entity.renderY() + yOffset, entity.renderZ())
@@ -252,6 +262,35 @@ public final class MmoClientMain {
                                 .rotateZ(entity.walkTiltZ());
                         shader.setUniformMatrix4f("uModel", entityModel);
                         selectMesh(entity, localHeroMesh, remoteHeroMesh, goblinMesh, npcMesh, oreVeinMesh).render();
+                    }
+
+                    // 3b-glb. Monstros com modelo .glb texturizado real (Goblin)
+                    if (hasTexturedMonsters && goblinGlbMesh != null) {
+                        texturedShader.bind();
+                        texturedShader.setUniformMatrix4f("uView", viewMatrix);
+                        texturedShader.setUniformMatrix4f("uProjection", camera.getProjectionMatrix());
+                        texturedShader.setUniform3f("uLightDir", lightDir);
+                        texturedShader.setUniform3f("uCameraPos", camera.getPosition());
+                        texturedShader.setUniform3f("uFogColor", fogColor);
+                        texturedShader.setUniform1i("uAlbedoTex", 0);
+
+                        for (int i = 0; i < entityCount; i++) {
+                            VisualEntity entity = worldState.entityAt(i);
+                            if (entity.entityType() != EntityType.MONSTER) {
+                                continue;
+                            }
+                            float yOffset = entity.walkBobY() + entity.hitPopY();
+                            entityModel.identity()
+                                    .translate(entity.renderX(), entity.renderY() + yOffset, entity.renderZ())
+                                    .rotateY(entity.renderYaw())
+                                    .rotateX(entity.attackLungePitch())
+                                    .rotateZ(entity.walkTiltZ());
+                            texturedShader.setUniformMatrix4f("uModel", entityModel);
+                            goblinGlbMesh.render();
+                        }
+
+                        // Restaura shader estilizado para as barras de HP 3D
+                        shader.bind();
                     }
 
                     // 3c. Barras de HP 3D flutuantes voltadas para a camera
@@ -543,5 +582,23 @@ public final class MmoClientMain {
             case NPC -> npcMesh;
             case RESOURCE_NODE -> oreVeinMesh;
         };
+    }
+
+    private static TexturedMesh tryLoadTexturedGlb(String resourcePath) {
+        try {
+            GlbModelData data = GlbModelLoader.loadFromResource(resourcePath);
+            TexturedMesh mesh = new TexturedMesh(data);
+            System.out.println(
+                    "[mmo-client] Modelo 3D GLB carregado: " + resourcePath
+                            + " (" + data.vertexCount() + " vertices, " + data.triangleCount() + " triangulos)"
+            );
+            return mesh;
+        } catch (Exception e) {
+            System.err.println(
+                    "[mmo-client] Aviso: falha ao carregar " + resourcePath
+                            + " (" + e.getMessage() + "). Usando modelo procedural de fallback."
+            );
+            return null;
+        }
     }
 }
