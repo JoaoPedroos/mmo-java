@@ -24,6 +24,7 @@ public final class ClientWorldState {
     private UUID localPlayerId;
     private long lastServerTick = 0L;
     private Packet.ChatMessage lastChatMessage;
+    private Packet.PlayerProgression progression;
 
     public void setLocalPlayerName(String localPlayerName) {
         if (localPlayerName != null && !localPlayerName.isBlank()) {
@@ -47,8 +48,11 @@ public final class ClientWorldState {
             }
             case Packet.AttackRequest ignored -> {
             }
+            case Packet.InteractRequest ignored -> {
+            }
             case Packet.EntityVitals vitals -> handleEntityVitals(vitals);
             case Packet.CombatHit hit -> handleCombatHit(hit);
+            case Packet.PlayerProgression prog -> this.progression = prog;
         }
     }
 
@@ -166,6 +170,42 @@ public final class ClientWorldState {
         return nearest;
     }
 
+    public VisualEntity findNearestInteractable(float maxRange) {
+        VisualEntity local = localPlayer();
+        if (local == null || !Float.isFinite(maxRange) || maxRange <= 0.0f) {
+            return null;
+        }
+        float bestDistSq = maxRange * maxRange;
+        VisualEntity nearest = null;
+        for (int i = 0; i < entities.size(); i++) {
+            VisualEntity candidate = entities.get(i);
+            EntityType type = candidate.entityType();
+            if ((type != EntityType.RESOURCE_NODE && type != EntityType.NPC)
+                    || candidate.state() != EntityState.ACTIVE) {
+                continue;
+            }
+            float dx = candidate.targetX() - local.targetX();
+            float dz = candidate.targetZ() - local.targetZ();
+            float distSq = (dx * dx) + (dz * dz);
+            if (distSq <= bestDistSq) {
+                bestDistSq = distSq;
+                nearest = candidate;
+            }
+        }
+        return nearest;
+    }
+
+    public Short unlockedSkillAtSlot(int slotIndex) {
+        if (progression == null || slotIndex < 0 || slotIndex >= progression.unlockedSkillIds().size()) {
+            return null;
+        }
+        return progression.unlockedSkillIds().get(slotIndex);
+    }
+
+    public Packet.PlayerProgression progression() {
+        return progression;
+    }
+
     public VisualEntity localPlayer() {
         return localPlayerId != null ? entitiesById.get(localPlayerId) : null;
     }
@@ -200,5 +240,6 @@ public final class ClientWorldState {
         localPlayerId = null;
         lastServerTick = 0L;
         lastChatMessage = null;
+        progression = null;
     }
 }

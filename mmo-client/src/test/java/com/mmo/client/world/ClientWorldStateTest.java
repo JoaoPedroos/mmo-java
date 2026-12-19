@@ -138,4 +138,26 @@ class ClientWorldStateTest {
         assertEquals(0.0f, local.attackLungePitch(), 1e-5f);
         assertEquals(0.0f, goblin.hitPopY(), 1e-5f);
     }
+
+    @Test
+    void shouldTrackPlayerProgressionSkillSlotsAndFindNearestInteractable() {
+        ClientWorldState world = new ClientWorldState();
+        UUID localId = UUID.randomUUID();
+        UUID oreId = UUID.randomUUID();
+        UUID smithId = UUID.randomUUID();
+
+        world.applyPacket(new Packet.LoginSuccess(localId, -4f, 0f, -3f, 0f, 1L));
+        world.applyPacket(new Packet.EntitySpawn(smithId, EntityType.NPC, "Ferreiro", -4f, 0f, -4f, 0f, EntityState.ACTIVE));
+        world.applyPacket(new Packet.EntitySpawn(oreId, EntityType.RESOURCE_NODE, "Aco Sombrio", -10f, 0f, -8f, 0f, EntityState.ACTIVE));
+        world.applyPacket(new Packet.PlayerProgression(2, 2, 1, 4, 6, 1, 31, java.util.List.of((short) 0, (short) 3, (short) 5)));
+
+        VisualEntity nearest = world.findNearestInteractable(3.5f);
+        assertNotNull(nearest);
+        assertEquals(smithId, nearest.entityId());
+
+        assertEquals((short) 0, world.unlockedSkillAtSlot(0));
+        assertEquals((short) 3, world.unlockedSkillAtSlot(1));
+        assertEquals((short) 5, world.unlockedSkillAtSlot(2));
+        assertNull(world.unlockedSkillAtSlot(3));
+    }
 }

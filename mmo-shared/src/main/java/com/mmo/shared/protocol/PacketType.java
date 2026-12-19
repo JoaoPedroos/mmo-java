@@ -10,7 +10,9 @@ public enum PacketType {
     ENTITY_DESPAWN((byte) 0x11),
     ATTACK_REQUEST((byte) 0x20),
     ENTITY_VITALS((byte) 0x21),
-    COMBAT_HIT((byte) 0x22);
+    COMBAT_HIT((byte) 0x22),
+    INTERACT_REQUEST((byte) 0x23),
+    PLAYER_PROGRESSION((byte) 0x24);
 
     // Tabela de lookup direto O(1) para decodificacao em alta frequencia
     private static final PacketType[] BY_OPCODE = new PacketType[256];

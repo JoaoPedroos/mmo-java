@@ -1,13 +1,20 @@
 package com.mmo.server.world;
 
+import com.mmo.server.config.SkillCatalog;
+import com.mmo.server.config.SkillCatalog.SkillDefinition;
+import com.mmo.server.config.SkillCatalogLoader;
 import com.mmo.server.config.WorldConfig;
+import com.mmo.server.config.WorldConfig.EconomyConfig;
 import com.mmo.server.config.WorldConfig.MobTemplateConfig;
 import com.mmo.server.config.WorldConfig.PositionConfig;
 import com.mmo.server.config.WorldConfig.SpawnConfig;
 import com.mmo.server.config.WorldConfig.WorldBounds;
+import com.mmo.server.config.WorldConfig.WorldObjectConfig;
 import com.mmo.shared.model.EntityState;
+import com.mmo.shared.model.EntityType;
 import com.mmo.shared.protocol.Packet;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,19 +34,25 @@ public final class GameWorld {
 
     public static final int SUPPORTED_PROTOCOL_VERSION = 1;
     public static final short BASIC_ATTACK_SKILL_ID = 0;
+    private static final String SYSTEM_SENDER = "Sistema";
     private static final float POSITION_EPSILON_SQ = 1e-6f;
     private static final float TWO_PI = (float) (Math.PI * 2.0);
 
     private final WorldConfig config;
+    private final SkillCatalog skillCatalog;
+    private final EconomyConfig economy;
     private final Random random;
     private final int tickRateHz;
     private final float fixedDeltaSeconds;
     private final float groundY;
     private final WorldBounds bounds;
     private final float maxPlayerStepPerTick;
-    private final float playerAttackRangeSq;
-    private final int playerAttackDamage;
+    private final int basePlayerAttackDamage;
     private final int playerAttackCooldownTicks;
+    private final float miningRangeSq;
+    private final int miningCooldownTicks;
+    private final float blacksmithRangeSq;
+    private final int refineCooldownTicks;
 
     private final ConcurrentLinkedQueue<ServerCommand> commandQueue = new ConcurrentLinkedQueue<>();
     private final List<PlayerEntity> players = new ArrayList<>();
@@ -47,15 +60,23 @@ public final class GameWorld {
     private final Map<UUID, PlayerEntity> playersById = new HashMap<>();
     private final List<MobEntity> mobs = new ArrayList<>();
     private final Map<UUID, MobEntity> mobsById = new HashMap<>();
+    private final List<WorldObjectEntity> worldObjects = new ArrayList<>();
+    private final Map<UUID, WorldObjectEntity> worldObjectsById = new HashMap<>();
 
     private long currentTick = 0L;
 
     public GameWorld(WorldConfig config) {
-        this(config, new Random());
+        this(config, loadDefaultSkillCatalog(config), new Random());
     }
 
     public GameWorld(WorldConfig config, Random random) {
+        this(config, loadDefaultSkillCatalog(config), random);
+    }
+
+    public GameWorld(WorldConfig config, SkillCatalog skillCatalog, Random random) {
         this.config = Objects.requireNonNull(config, "config");
+        this.skillCatalog = Objects.requireNonNull(skillCatalog, "skillCatalog");
+        this.economy = config.economy();
         this.random = Objects.requireNonNull(random, "random");
         this.tickRateHz = config.world().tickRateHz();
         this.fixedDeltaSeconds = 1.0f / tickRateHz;
@@ -64,11 +85,39 @@ public final class GameWorld {
         this.maxPlayerStepPerTick = config.playerDefaults().moveSpeed()
                 * fixedDeltaSeconds
                 * config.playerDefaults().maxAllowedSpeedMultiplier();
-        this.playerAttackRangeSq = config.playerDefaults().attackRange() * config.playerDefaults().attackRange();
-        this.playerAttackDamage = config.playerDefaults().attackDamage();
+        this.basePlayerAttackDamage = config.playerDefaults().attackDamage();
         this.playerAttackCooldownTicks = msToTicks(config.playerDefaults().attackCooldownMs());
+        this.miningRangeSq = economy.miningRange() * economy.miningRange();
+        this.miningCooldownTicks = msToTicks(economy.miningCooldownMs());
+        this.blacksmithRangeSq = economy.blacksmithInteractRange() * economy.blacksmithInteractRange();
+        this.refineCooldownTicks = msToTicks(economy.refineCooldownMs());
 
         spawnInitialMobs();
+        spawnInitialWorldObjects();
+    }
+
+    private static SkillCatalog loadDefaultSkillCatalog(WorldConfig config) {
+        try {
+            return SkillCatalogLoader.loadDefault();
+        } catch (IOException e) {
+            return new SkillCatalog(
+                    1,
+                    0.0f,
+                    false,
+                    List.of(new SkillDefinition(
+                            BASIC_ATTACK_SKILL_ID,
+                            "basic_strike",
+                            "Golpe Basico",
+                            "COMMON",
+                            "STARTER",
+                            0,
+                            1.0f,
+                            config.playerDefaults().attackRange(),
+                            config.playerDefaults().attackCooldownMs(),
+                            false
+                    ))
+            );
+        }
     }
 
     private void spawnInitialMobs() {
@@ -93,6 +142,28 @@ public final class GameWorld {
             );
             mobs.add(mob);
             mobsById.put(mob.entityId(), mob);
+        }
+    }
+
+    private void spawnInitialWorldObjects() {
+        List<WorldObjectConfig> objs = config.worldObjects();
+        for (int i = 0; i < objs.size(); i++) {
+            WorldObjectConfig cfg = objs.get(i);
+            PositionConfig pos = cfg.position();
+            WorldObjectEntity obj = new WorldObjectEntity(
+                    cfg.entityId(),
+                    cfg.objectId(),
+                    cfg.entityType(),
+                    cfg.displayName(),
+                    cfg.role(),
+                    cfg.sealable(),
+                    bounds.clampX(pos.x()),
+                    groundY,
+                    bounds.clampZ(pos.z()),
+                    pos.yaw()
+            );
+            worldObjects.add(obj);
+            worldObjectsById.put(obj.entityId(), obj);
         }
     }
 
@@ -138,6 +209,10 @@ public final class GameWorld {
         return mobs.size();
     }
 
+    public int worldObjectCount() {
+        return worldObjects.size();
+    }
+
     public PlayerEntity findPlayerById(UUID playerId) {
         return playersById.get(playerId);
     }
@@ -150,9 +225,33 @@ public final class GameWorld {
         return mobsById.get(mobId);
     }
 
+    public WorldObjectEntity findWorldObjectById(UUID objectId) {
+        return worldObjectsById.get(objectId);
+    }
+
+    public int computePlayerTotalAttackDamage(PlayerEntity player) {
+        return basePlayerAttackDamage + refineBonusDamage(player.weaponRefineLevel());
+    }
+
+    public static int refineBonusDamage(int refineLevel) {
+        return switch (Math.max(0, refineLevel)) {
+            case 0 -> 0;
+            case 1 -> 6;
+            case 2 -> 12;
+            case 3 -> 20;
+            case 4 -> 30;
+            case 5 -> 45;
+            default -> 45 + ((refineLevel - 5) * 15);
+        };
+    }
+
+    public int computeRefineOreCost(int currentRefineLevel) {
+        return economy.refineBaseOreCost() + (Math.max(0, currentRefineLevel) * economy.refineOreCostPerLevel());
+    }
+
     private void decrementPlayerCooldowns() {
         for (int i = 0; i < players.size(); i++) {
-            players.get(i).decrementAttackCooldown();
+            players.get(i).decrementCooldowns();
         }
     }
 
@@ -164,6 +263,7 @@ public final class GameWorld {
                 case ServerCommand.Move move -> handleMove(move);
                 case ServerCommand.Chat chat -> handleChat(chat);
                 case ServerCommand.Attack attack -> handleAttack(attack);
+                case ServerCommand.Interact interact -> handleInteract(interact);
                 case ServerCommand.Disconnect disconnect -> handleDisconnect(disconnect);
                 case ServerCommand.UpdatePlayerState update -> handleUpdatePlayerState(update);
             }
@@ -213,7 +313,7 @@ public final class GameWorld {
         playersBySession.put(login.sessionId(), player);
         playersById.put(playerId, player);
 
-        // 1. Confirma login do novo jogador com seu UUID, tick e HP inicial
+        // 1. Confirma login do novo jogador com seu UUID, tick, HP e progressao inicial
         player.sender().send(new Packet.LoginSuccess(
                 player.entityId(),
                 player.x(),
@@ -228,8 +328,9 @@ public final class GameWorld {
                 player.maxHp()
         );
         player.sender().send(newPlayerVitals);
+        sendProgression(player);
 
-        // 2. Envia entidades ja presentes no mundo (outros jogadores + mobs vivos) com seus HP
+        // 2. Envia entidades ja presentes no mundo (outros jogadores, mobs vivos, NPCs e veios)
         Packet.EntitySpawn newPlayerSpawn = new Packet.EntitySpawn(
                 player.entityId(),
                 player.entityType(),
@@ -278,6 +379,20 @@ public final class GameWorld {
             ));
             player.sender().send(new Packet.EntityVitals(mob.entityId(), mob.hp(), mob.maxHp()));
         }
+
+        for (int i = 0; i < worldObjects.size(); i++) {
+            WorldObjectEntity obj = worldObjects.get(i);
+            player.sender().send(new Packet.EntitySpawn(
+                    obj.entityId(),
+                    obj.entityType(),
+                    obj.displayName(),
+                    obj.x(),
+                    obj.y(),
+                    obj.z(),
+                    obj.yaw(),
+                    obj.state()
+            ));
+        }
     }
 
     private void handleMove(ServerCommand.Move move) {
@@ -298,20 +413,21 @@ public final class GameWorld {
         if (player == null || !player.isActive()) {
             return;
         }
-        // Nome do remetente sempre autoritativo a partir da sessao autenticada
         broadcast(new Packet.ChatMessage(player.name(), chat.message()));
     }
 
     private void handleAttack(ServerCommand.Attack attack) {
-        if (attack.skillId() != BASIC_ATTACK_SKILL_ID) {
-            return;
-        }
         PlayerEntity attacker = playersBySession.get(attack.sessionId());
         if (attacker == null || !attacker.isActive() || !attacker.isAlive()) {
             return;
         }
-        if (attacker.attackCooldownTicks() > 0) {
-            // Anti-attack-speed hack: rejeita golpes durante cooldown autoritativo
+
+        // Anti-skill-hack: valida se a skill existe e se foi despertada pelo jogador
+        SkillDefinition skill = skillCatalog.findById(attack.skillId());
+        if (skill == null || !attacker.hasSkill(skill.skillId())) {
+            return;
+        }
+        if (attacker.skillCooldownTicks(skill.skillId()) > 0) {
             return;
         }
 
@@ -324,12 +440,12 @@ public final class GameWorld {
         float dx = target.x() - attacker.x();
         float dz = target.z() - attacker.z();
         float distSq = (dx * dx) + (dz * dz);
-        if (distSq > playerAttackRangeSq) {
-            // Anti-reach hack: alvo fora do alcance corpo-a-corpo
+        float maxRangeSq = skill.range() * skill.range();
+        if (distSq > maxRangeSq) {
+            // Anti-reach hack: alvo fora do alcance da skill
             return;
         }
 
-        // Orienta o atacante para o alvo e inicia cooldown
         if (distSq > POSITION_EPSILON_SQ) {
             attacker.setYaw((float) Math.atan2(dx, dz));
             broadcast(new Packet.EntityPosition(
@@ -340,27 +456,233 @@ public final class GameWorld {
                     attacker.yaw()
             ));
         }
-        attacker.setAttackCooldownTicks(playerAttackCooldownTicks);
 
-        int remainingHp = Math.max(0, target.hp() - playerAttackDamage);
+        attacker.setSkillCooldownTicks(skill.skillId(), msToTicks(skill.cooldownMs()));
+
+        int totalBaseDamage = computePlayerTotalAttackDamage(attacker);
+        int damage = Math.max(1, Math.round(totalBaseDamage * skill.damageMultiplier()));
+        int remainingHp = Math.max(0, target.hp() - damage);
         target.setHp(remainingHp);
 
         broadcast(new Packet.CombatHit(
                 attacker.entityId(),
                 target.entityId(),
-                attack.skillId(),
-                playerAttackDamage,
+                skill.skillId(),
+                damage,
                 remainingHp
         ));
         broadcast(new Packet.EntityVitals(target.entityId(), remainingHp, target.maxHp()));
 
         if (remainingHp <= 0) {
             enterDeadState(target);
+            rewardMobKill(attacker, target);
         } else if (target.aiState() == MobAiState.IDLE || target.aiState() == MobAiState.PATROL) {
-            // Mob revida entrando em CHASE contra quem o atacou
             target.setTargetPlayerId(attacker.entityId());
             target.setAiState(MobAiState.CHASE);
         }
+    }
+
+    private void rewardMobKill(PlayerEntity killer, MobEntity killedMob) {
+        boolean leveledUp = killer.recordMobKill(economy.killsPerCombatLevel());
+        int oreDrop = economy.oreDropOnMobKill();
+        if (oreDrop > 0) {
+            killer.addOre(oreDrop);
+        }
+
+        if (leveledUp) {
+            sendSystemMessage(killer, "Maestria de Combate subiu para Nv." + killer.combatLevel() + "!");
+        }
+        if (oreDrop > 0) {
+            sendSystemMessage(killer, killedMob.name() + " dropou +" + oreDrop + " Aco Sombrio (Total: " + killer.oreBalance() + ")");
+        }
+
+        SkillDefinition awakened = tryAwakenSkillOnKill(killer);
+        if (awakened != null) {
+            int hotkey = killer.unlockedSkillCount();
+            sendSystemMessage(
+                    killer,
+                    "[DESPERTAR " + awakened.rarity() + "] Nova skill: " + awakened.displayName()
+                            + " (Tecla " + hotkey + ")"
+            );
+        }
+
+        sendProgression(killer);
+    }
+
+    private SkillDefinition tryAwakenSkillOnKill(PlayerEntity player) {
+        List<SkillDefinition> allSkills = skillCatalog.skills();
+        int totalWeight = 0;
+        for (int i = 0; i < allSkills.size(); i++) {
+            SkillDefinition def = allSkills.get(i);
+            if (!player.hasSkill(def.skillId()) && def.awakenWeight() > 0) {
+                totalWeight += def.awakenWeight();
+            }
+        }
+        if (totalWeight <= 0) {
+            return null;
+        }
+
+        boolean guaranteedFirst = skillCatalog.guaranteeFirstAwaken() && player.unlockedSkillCount() == 1;
+        if (!guaranteedFirst && random.nextFloat() >= skillCatalog.awakenChanceOnKill()) {
+            return null;
+        }
+
+        int roll = random.nextInt(totalWeight);
+        int acc = 0;
+        for (int i = 0; i < allSkills.size(); i++) {
+            SkillDefinition def = allSkills.get(i);
+            if (!player.hasSkill(def.skillId()) && def.awakenWeight() > 0) {
+                acc += def.awakenWeight();
+                if (roll < acc) {
+                    player.unlockSkill(def.skillId());
+                    return def;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void handleInteract(ServerCommand.Interact interact) {
+        PlayerEntity player = playersBySession.get(interact.sessionId());
+        if (player == null || !player.isActive() || !player.isAlive()) {
+            return;
+        }
+        if (player.interactCooldownTicks() > 0) {
+            return;
+        }
+
+        WorldObjectEntity target = worldObjectsById.get(interact.targetEntityId());
+        if (target == null || !target.isActive()) {
+            return;
+        }
+
+        float dx = target.x() - player.x();
+        float dz = target.z() - player.z();
+        float distSq = (dx * dx) + (dz * dz);
+
+        if (target.entityType() == EntityType.RESOURCE_NODE) {
+            if (distSq > miningRangeSq) {
+                return;
+            }
+            handleMining(player, target, dx, dz, distSq);
+        } else if (target.entityType() == EntityType.NPC && "BLACKSMITH".equals(target.role())) {
+            if (distSq > blacksmithRangeSq) {
+                return;
+            }
+            handleBlacksmithRefine(player, dx, dz, distSq);
+        }
+    }
+
+    private void handleMining(PlayerEntity player, WorldObjectEntity oreNode, float dx, float dz, float distSq) {
+        faceTarget(player, dx, dz, distSq);
+        player.setInteractCooldownTicks(miningCooldownTicks);
+
+        int yield = economy.baseOreYield() + (player.miningLevel() - 1);
+        boolean miningLeveledUp = player.recordMining(yield, economy.oresPerMiningLevel());
+
+        sendProgression(player);
+        sendSystemMessage(
+                player,
+                "[MINERACAO] +" + yield + " " + oreNode.displayName()
+                        + " (Total: " + player.oreBalance() + " | Miner. Nv." + player.miningLevel() + ")"
+        );
+        if (miningLeveledUp) {
+            sendSystemMessage(player, "Maestria de Mineracao subiu para Nv." + player.miningLevel() + "! (+1 minerio por coleta)");
+        }
+    }
+
+    private void handleBlacksmithRefine(PlayerEntity player, float dx, float dz, float distSq) {
+        faceTarget(player, dx, dz, distSq);
+        int currentLevel = player.weaponRefineLevel();
+        int cost = computeRefineOreCost(currentLevel);
+
+        if (player.oreBalance() < cost) {
+            player.setInteractCooldownTicks(refineCooldownTicks);
+            sendSystemMessage(
+                    player,
+                    "[FERREIRO] Precisa de " + cost + " Aco Sombrio para refinar +" + (currentLevel + 1)
+                            + " (voce tem " + player.oreBalance() + ")."
+            );
+            return;
+        }
+
+        player.spendOre(cost);
+        player.setInteractCooldownTicks(refineCooldownTicks);
+
+        int nextLevel = currentLevel + 1;
+        float successChance = refineSuccessChance(nextLevel);
+        float roll = random.nextFloat();
+
+        if (roll < successChance) {
+            player.setWeaponRefineLevel(nextLevel);
+            sendProgression(player);
+            sendSystemMessage(
+                    player,
+                    "[FERREIRO] Sucesso! Arma refinada para +" + nextLevel
+                            + " (Dano base: " + computePlayerTotalAttackDamage(player) + ")"
+            );
+        } else if (nextLevel >= 5) {
+            // Risco real de quebra em niveis altos (+5+): volta para arma +0 (resource sink!)
+            player.setWeaponRefineLevel(0);
+            sendProgression(player);
+            sendSystemMessage(
+                    player,
+                    "[FERREIRO] A arma QUEBROU ao tentar +" + nextLevel + "! Voltou para +0."
+            );
+        } else if (nextLevel == 4) {
+            player.setWeaponRefineLevel(2);
+            sendProgression(player);
+            sendSystemMessage(
+                    player,
+                    "[FERREIRO] Falha ao tentar +4! A arma regrediu para +2."
+            );
+        } else {
+            sendProgression(player);
+            sendSystemMessage(
+                    player,
+                    "[FERREIRO] Falha ao tentar +" + nextLevel + ". A arma permaneceu em +" + currentLevel + "."
+            );
+        }
+    }
+
+    private static float refineSuccessChance(int targetLevel) {
+        return switch (targetLevel) {
+            case 1, 2 -> 1.0f;
+            case 3 -> 0.85f;
+            case 4 -> 0.65f;
+            case 5 -> 0.45f;
+            default -> 0.30f;
+        };
+    }
+
+    private void faceTarget(PlayerEntity player, float dx, float dz, float distSq) {
+        if (distSq > POSITION_EPSILON_SQ) {
+            player.setYaw((float) Math.atan2(dx, dz));
+            broadcast(new Packet.EntityPosition(
+                    player.entityId(),
+                    player.x(),
+                    player.y(),
+                    player.z(),
+                    player.yaw()
+            ));
+        }
+    }
+
+    private void sendProgression(PlayerEntity player) {
+        player.sender().send(new Packet.PlayerProgression(
+                player.combatLevel(),
+                player.combatKills(),
+                player.miningLevel(),
+                player.miningCount(),
+                player.oreBalance(),
+                player.weaponRefineLevel(),
+                computePlayerTotalAttackDamage(player),
+                player.unlockedSkillIdsSnapshot()
+        ));
+    }
+
+    private void sendSystemMessage(PlayerEntity player, String message) {
+        player.sender().send(new Packet.ChatMessage(SYSTEM_SENDER, message));
     }
 
     private void handleDisconnect(ServerCommand.Disconnect disconnect) {
@@ -554,7 +876,7 @@ public final class GameWorld {
         float spawnX = bounds.clampX(spawn.x());
         float spawnZ = bounds.clampZ(spawn.z());
         player.clearPendingMove();
-        player.setAttackCooldownTicks(0);
+        player.resetCombatCooldowns();
         player.restoreFullHp();
         player.setPosition(spawnX, groundY, spawnZ, spawn.yaw());
 

@@ -5,6 +5,8 @@ import com.mmo.shared.model.EntityType;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -116,6 +118,29 @@ public final class PacketCodec {
                 buf.putInt(p.targetRemainingHp());
                 yield buf.array();
             }
+            case Packet.InteractRequest p -> {
+                int bodySize = 1 + (Long.BYTES * 2);
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                writeUuid(buf, p.targetEntityId());
+                yield buf.array();
+            }
+            case Packet.PlayerProgression p -> {
+                int skillCount = p.unlockedSkillIds().size();
+                int bodySize = 1 + (Integer.BYTES * 7) + 1 + (Short.BYTES * skillCount);
+                ByteBuffer buf = allocateFrame(bodySize, p.type());
+                buf.putInt(p.combatLevel());
+                buf.putInt(p.combatKills());
+                buf.putInt(p.miningLevel());
+                buf.putInt(p.miningCount());
+                buf.putInt(p.oreBalance());
+                buf.putInt(p.weaponRefineLevel());
+                buf.putInt(p.totalAttackDamage());
+                buf.put((byte) skillCount);
+                for (int i = 0; i < skillCount; i++) {
+                    buf.putShort(p.unlockedSkillIds().get(i));
+                }
+                yield buf.array();
+            }
         };
     }
 
@@ -211,6 +236,39 @@ public final class PacketCodec {
                 int damage = buf.getInt();
                 int targetRemainingHp = buf.getInt();
                 yield new Packet.CombatHit(attackerEntityId, targetEntityId, skillId, damage, targetRemainingHp);
+            }
+            case INTERACT_REQUEST -> {
+                UUID targetEntityId = readUuid(buf);
+                yield new Packet.InteractRequest(targetEntityId);
+            }
+            case PLAYER_PROGRESSION -> {
+                requireRemaining(buf, (Integer.BYTES * 7) + 1);
+                int combatLevel = buf.getInt();
+                int combatKills = buf.getInt();
+                int miningLevel = buf.getInt();
+                int miningCount = buf.getInt();
+                int oreBalance = buf.getInt();
+                int weaponRefineLevel = buf.getInt();
+                int totalAttackDamage = buf.getInt();
+                int skillCount = Byte.toUnsignedInt(buf.get());
+                if (skillCount > Packet.MAX_UNLOCKED_SKILLS) {
+                    throw new ProtocolException("skillCount acima do limite: " + skillCount);
+                }
+                requireRemaining(buf, Short.BYTES * skillCount);
+                List<Short> skillIds = new ArrayList<>(skillCount);
+                for (int i = 0; i < skillCount; i++) {
+                    skillIds.add(buf.getShort());
+                }
+                yield new Packet.PlayerProgression(
+                        combatLevel,
+                        combatKills,
+                        miningLevel,
+                        miningCount,
+                        oreBalance,
+                        weaponRefineLevel,
+                        totalAttackDamage,
+                        skillIds
+                );
             }
         };
 

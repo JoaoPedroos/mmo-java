@@ -14,9 +14,11 @@ import java.util.stream.Collectors;
 public record WorldConfig(
         int schemaVersion,
         WorldSettings world,
+        EconomyConfig economy,
         PlayerDefaults playerDefaults,
         List<MobTemplateConfig> mobTemplates,
-        List<SpawnConfig> spawns
+        List<SpawnConfig> spawns,
+        List<WorldObjectConfig> worldObjects
 ) {
     public WorldConfig {
         if (schemaVersion <= 0) {
@@ -25,11 +27,15 @@ public record WorldConfig(
         if (world == null) {
             throw new IllegalArgumentException("world obrigatorio");
         }
+        if (economy == null) {
+            economy = EconomyConfig.defaults();
+        }
         if (playerDefaults == null) {
             throw new IllegalArgumentException("playerDefaults obrigatorio");
         }
         mobTemplates = mobTemplates == null ? List.of() : List.copyOf(mobTemplates);
         spawns = spawns == null ? List.of() : List.copyOf(spawns);
+        worldObjects = worldObjects == null ? List.of() : List.copyOf(worldObjects);
 
         Map<String, MobTemplateConfig> byId = mobTemplates.stream()
                 .collect(Collectors.toMap(MobTemplateConfig::templateId, Function.identity()));
@@ -212,6 +218,55 @@ public record WorldConfig(
             }
             if (position == null) {
                 throw new IllegalArgumentException("spawn.position obrigatorio");
+            }
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record EconomyConfig(
+            float miningRange,
+            int miningCooldownMs,
+            int baseOreYield,
+            int oresPerMiningLevel,
+            int killsPerCombatLevel,
+            int oreDropOnMobKill,
+            float blacksmithInteractRange,
+            int refineCooldownMs,
+            int refineBaseOreCost,
+            int refineOreCostPerLevel
+    ) {
+        public EconomyConfig {
+            requirePositiveFinite("miningRange", miningRange);
+            requirePositiveFinite("blacksmithInteractRange", blacksmithInteractRange);
+            if (miningCooldownMs <= 0 || baseOreYield <= 0 || oresPerMiningLevel <= 0
+                    || killsPerCombatLevel <= 0 || oreDropOnMobKill < 0
+                    || refineCooldownMs <= 0 || refineBaseOreCost <= 0 || refineOreCostPerLevel < 0) {
+                throw new IllegalArgumentException("Parametros de economia invalidos");
+            }
+        }
+
+        public static EconomyConfig defaults() {
+            return new EconomyConfig(3.0f, 1200, 2, 6, 2, 1, 3.2f, 800, 3, 2);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record WorldObjectConfig(
+            String objectId,
+            UUID entityId,
+            EntityType entityType,
+            String displayName,
+            String role,
+            boolean sealable,
+            PositionConfig position
+    ) {
+        public WorldObjectConfig {
+            if (objectId == null || objectId.isBlank() || displayName == null || displayName.isBlank()
+                    || role == null || role.isBlank()) {
+                throw new IllegalArgumentException("Campos de texto de WorldObjectConfig obrigatorios");
+            }
+            if (entityId == null || entityType == null || position == null) {
+                throw new IllegalArgumentException("entityId, entityType e position de WorldObjectConfig obrigatorios");
             }
         }
     }

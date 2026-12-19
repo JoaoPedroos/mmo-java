@@ -369,6 +369,79 @@ class ServerSecurityAdversarialTest {
         assertEquals(120, goblin.hp(), "Entidade BANNED nao pode causar dano");
     }
 
+    @Test
+    void shouldBlockLockedSkillCastInteractExploitsAndSpoofedProgressionPacket() {
+        UUID oreId = UUID.fromString("00000000-0000-4000-8000-000000000301");
+        UUID blacksmithId = UUID.fromString("00000000-0000-4000-8000-000000000201");
+
+        // 1. INTERACT_REQUEST antes de HANDSHAKE fecha canal
+        EmbeddedChannel unauthInteract = newServerChannel();
+        unauthInteract.writeInbound(Unpooled.wrappedBuffer(PacketCodec.encode(new Packet.InteractRequest(oreId))));
+        world.tick();
+        assertFalse(unauthInteract.isActive());
+
+        // 2. Spoofing de PLAYER_PROGRESSION pelo cliente fecha canal
+        EmbeddedChannel spoofer = newServerChannel();
+        spoofer.writeInbound(Unpooled.wrappedBuffer(PacketCodec.encode(new Packet.Handshake(1, "ProgSpoofer"))));
+        world.tick();
+        spoofer.writeInbound(Unpooled.wrappedBuffer(PacketCodec.encode(
+                new Packet.PlayerProgression(99, 999, 99, 999, 99999, 15, 9999, List.of((short) 0, (short) 5))
+        )));
+        world.tick();
+        assertFalse(spoofer.isActive());
+
+        // 3. Skill trancada (skillId = 5 Mitica sem ter despertado) nao pode ser usada
+        UUID sessionId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        RecordingSender sender = new RecordingSender();
+        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "SkillHacker", EntityState.ACTIVE, sender));
+        world.tick();
+
+        PlayerEntity player = world.findPlayerById(playerId);
+        MobEntity goblin = world.findMobById(GOBLIN_UUID);
+        assertNotNull(player);
+        assertNotNull(goblin);
+
+        player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.5f, 0.0f);
+        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 5));
+        world.tick();
+        assertEquals(120, goblin.hp(), "Skill nao despertada nao pode causar dano");
+
+        // 4. Reach hack de mineracao (longe do veio) -> rejeitado
+        player.setPosition(0.0f, 0.0f, 0.0f, 0.0f);
+        world.enqueue(new ServerCommand.Interact(sessionId, oreId));
+        world.tick();
+        assertEquals(0, player.oreBalance());
+
+        // 5. Flood de 30 INTERACT_REQUEST no mesmo tick ao lado do veio -> minera apenas 1 vez (+2 minerios)
+        player.setPosition(-9.0f, 0.0f, -8.0f, 0.0f);
+        for (int i = 0; i < 30; i++) {
+            world.enqueue(new ServerCommand.Interact(sessionId, oreId));
+        }
+        world.tick();
+        assertEquals(2, player.oreBalance(), "Flood de mineracao deve render apenas 1 coleta por cooldown");
+
+        // 6. Refino sem minerio suficiente (tem 2, precisa 3) -> nao refina
+        for (int wait = 0; wait < 25; wait++) {
+            world.tick();
+        }
+        player.setPosition(-4.0f, 0.0f, -3.0f, 0.0f);
+        world.enqueue(new ServerCommand.Interact(sessionId, blacksmithId));
+        world.tick();
+        assertEquals(0, player.weaponRefineLevel());
+        assertEquals(2, player.oreBalance());
+
+        // 7. Jogador SEALED nao pode minerar nem refinar
+        player.addOre(10);
+        for (int wait = 0; wait < 25; wait++) {
+            world.tick();
+        }
+        world.enqueue(new ServerCommand.UpdatePlayerState(playerId, EntityState.SEALED));
+        world.enqueue(new ServerCommand.Interact(sessionId, blacksmithId));
+        world.tick();
+        assertEquals(0, player.weaponRefineLevel(), "Entidade SEALED nao pode refinar arma");
+    }
+
     private EmbeddedChannel newServerChannel() {
         return new EmbeddedChannel(
                 new LengthFieldBasedFrameDecoder(MAX_FRAME_LENGTH, 0, PacketCodec.HEADER_SIZE, 0, 0),

@@ -43,29 +43,25 @@ class GameWorldTest {
         world.tick();
 
         assertEquals(1, world.playerCount());
-        assertEquals(4, senderA.sent.size()); // LoginSuccess + PlayerVitals + GoblinSpawn + GoblinVitals
+        // LoginSuccess + PlayerVitals + PlayerProgression + GoblinSpawn + GoblinVitals + 3 WorldObjects
+        assertEquals(8, senderA.sent.size());
         assertTrue(senderA.sent.get(0) instanceof Packet.LoginSuccess);
         Packet.LoginSuccess loginA = (Packet.LoginSuccess) senderA.sent.get(0);
         assertEquals(playerAId, loginA.playerEntityId());
         assertEquals(1L, loginA.serverTick());
 
-        assertTrue(senderA.sent.get(1) instanceof Packet.EntityVitals);
-        Packet.EntityVitals vitalsA = (Packet.EntityVitals) senderA.sent.get(1);
-        assertEquals(playerAId, vitalsA.entityId());
-        assertEquals(200, vitalsA.currentHp());
-        assertEquals(200, vitalsA.maxHp());
-
-        assertTrue(senderA.sent.get(2) instanceof Packet.EntitySpawn);
-        Packet.EntitySpawn goblinSpawn = (Packet.EntitySpawn) senderA.sent.get(2);
-        assertEquals(GOBLIN_UUID, goblinSpawn.entityId());
-        assertEquals(EntityType.MONSTER, goblinSpawn.entityType());
-        assertEquals("Goblin", goblinSpawn.name());
-
-        assertTrue(senderA.sent.get(3) instanceof Packet.EntityVitals);
-        Packet.EntityVitals goblinVitals = (Packet.EntityVitals) senderA.sent.get(3);
-        assertEquals(GOBLIN_UUID, goblinVitals.entityId());
-        assertEquals(120, goblinVitals.currentHp());
-        assertEquals(120, goblinVitals.maxHp());
+        assertTrue(senderA.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntityVitals v && v.entityId().equals(playerAId) && v.currentHp() == 200));
+        assertTrue(senderA.sent.stream().anyMatch(p ->
+                p instanceof Packet.PlayerProgression prog && prog.combatLevel() == 1 && prog.unlockedSkillIds().equals(List.of((short) 0))));
+        assertTrue(senderA.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntitySpawn s && s.entityId().equals(GOBLIN_UUID) && s.entityType() == EntityType.MONSTER));
+        assertTrue(senderA.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntityVitals v && v.entityId().equals(GOBLIN_UUID) && v.currentHp() == 120));
+        assertTrue(senderA.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntitySpawn s && s.entityType() == EntityType.NPC && "Ferreiro".equals(s.name())));
+        assertTrue(senderA.sent.stream().anyMatch(p ->
+                p instanceof Packet.EntitySpawn s && s.entityType() == EntityType.RESOURCE_NODE && "Aco Sombrio".equals(s.name())));
 
         // Segundo jogador entra
         senderA.sent.clear();
@@ -356,6 +352,102 @@ class GameWorldTest {
         // Tick 4: como o Goblin ja estava no spawnPoint, conclui RETURN e volta para IDLE
         world.tick();
         assertEquals(MobAiState.IDLE, goblin.aiState());
+    }
+
+    @Test
+    void shouldMineDarksteelOreLevelUpMiningAndRefineWeaponAtBlacksmith() {
+        UUID oreId = UUID.fromString("00000000-0000-4000-8000-000000000301");
+        UUID blacksmithId = UUID.fromString("00000000-0000-4000-8000-000000000201");
+        UUID sessionId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        RecordingSender sender = new RecordingSender();
+
+        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "MinerSmith", EntityState.ACTIVE, sender));
+        world.tick();
+
+        PlayerEntity player = world.findPlayerById(playerId);
+        WorldObjectEntity ore = world.findWorldObjectById(oreId);
+        WorldObjectEntity smith = world.findWorldObjectById(blacksmithId);
+        assertNotNull(player);
+        assertNotNull(ore);
+        assertNotNull(smith);
+
+        // Posiciona perto do Veio de Aco Sombrio e minera 3 vezes (2 + 2 + 2 = 6 -> sobe para Mineracao Nv.2!)
+        player.setPosition(ore.x() + 1.5f, 0.0f, ore.z(), 0.0f);
+        for (int m = 0; m < 3; m++) {
+            world.enqueue(new ServerCommand.Interact(sessionId, oreId));
+            world.tick();
+            for (int wait = 0; wait < 25; wait++) {
+                world.tick();
+            }
+        }
+        assertEquals(6, player.oreBalance());
+        assertEquals(2, player.miningLevel());
+
+        // 4a mineracao com Nv.2 rende +3 minerios (Total: 9)
+        world.enqueue(new ServerCommand.Interact(sessionId, oreId));
+        world.tick();
+        assertEquals(9, player.oreBalance());
+
+        // Vai ate o Ferreiro na praca e refina +0 -> +1 (custa 3, 100% sucesso) e +1 -> +2 (custa 5, 100% sucesso)
+        for (int wait = 0; wait < 25; wait++) {
+            world.tick();
+        }
+        player.setPosition(smith.x() + 1.5f, 0.0f, smith.z(), 0.0f);
+
+        world.enqueue(new ServerCommand.Interact(sessionId, blacksmithId));
+        world.tick();
+        assertEquals(1, player.weaponRefineLevel());
+        assertEquals(6, player.oreBalance());
+        assertEquals(31, world.computePlayerTotalAttackDamage(player));
+
+        for (int wait = 0; wait < 20; wait++) {
+            world.tick();
+        }
+        world.enqueue(new ServerCommand.Interact(sessionId, blacksmithId));
+        world.tick();
+        assertEquals(2, player.weaponRefineLevel());
+        assertEquals(1, player.oreBalance());
+        assertEquals(37, world.computePlayerTotalAttackDamage(player));
+    }
+
+    @Test
+    void shouldAwakenNewSkillOnFirstGoblinKillAndAllowCastingIt() {
+        UUID sessionId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        RecordingSender sender = new RecordingSender();
+
+        world.enqueue(new ServerCommand.Login(sessionId, playerId, 1, "LuckyHero", EntityState.ACTIVE, sender));
+        world.tick();
+
+        PlayerEntity player = world.findPlayerById(playerId);
+        MobEntity goblin = world.findMobById(GOBLIN_UUID);
+        assertNotNull(player);
+        assertNotNull(goblin);
+        assertEquals(1, player.unlockedSkillCount());
+
+        // Deixa Goblin com 10 HP e finaliza com ataque basico
+        goblin.setHp(10);
+        player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.8f, 0.0f);
+        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, (short) 0));
+        world.tick();
+
+        assertEquals(1, player.combatKills());
+        assertEquals(1, player.oreBalance()); // Drop de Aco Sombrio do Goblin
+        assertEquals(2, player.unlockedSkillCount(), "1o abate deve garantir despertar de nova skill");
+        short awakenedSkillId = player.unlockedSkillIdsSnapshot().get(1);
+        assertTrue(awakenedSkillId > 0);
+
+        // Respawna Goblin e testa uso real da skill despertada com multiplicador > 1.0
+        int respawnTicks = goblin.template().respawnSeconds() * world.tickRateHz();
+        for (int t = 0; t < respawnTicks; t++) {
+            world.tick();
+        }
+        player.setPosition(goblin.x(), 0.0f, goblin.z() + 1.8f, 0.0f);
+        world.enqueue(new ServerCommand.Attack(sessionId, GOBLIN_UUID, awakenedSkillId));
+        world.tick();
+
+        assertTrue(goblin.hp() < 95, "Skill despertada deve causar mais dano que o ataque basico (25)");
     }
 
     private static final class RecordingSender implements SessionSender {

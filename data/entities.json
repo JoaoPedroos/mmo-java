@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "world": {
     "worldId": "starter_plains",
     "tickRateHz": 20,
@@ -10,6 +10,18 @@
       "minZ": -40.0,
       "maxZ": 40.0
     }
+  },
+  "economy": {
+    "miningRange": 3.0,
+    "miningCooldownMs": 1200,
+    "baseOreYield": 2,
+    "oresPerMiningLevel": 6,
+    "killsPerCombatLevel": 2,
+    "oreDropOnMobKill": 1,
+    "blacksmithInteractRange": 3.2,
+    "refineCooldownMs": 800,
+    "refineBaseOreCost": 3,
+    "refineOreCostPerLevel": 2
   },
   "playerDefaults": {
     "entityType": "PLAYER",
@@ -95,6 +107,50 @@
         "y": 0.0,
         "z": -10.0,
         "yaw": 0.0
+      }
+    }
+  ],
+  "worldObjects": [
+    {
+      "objectId": "starter_blacksmith_01",
+      "entityId": "00000000-0000-4000-8000-000000000201",
+      "entityType": "NPC",
+      "displayName": "Ferreiro",
+      "role": "BLACKSMITH",
+      "sealable": false,
+      "position": {
+        "x": -4.0,
+        "y": 0.0,
+        "z": -4.0,
+        "yaw": 0.78
+      }
+    },
+    {
+      "objectId": "starter_ore_01",
+      "entityId": "00000000-0000-4000-8000-000000000301",
+      "entityType": "RESOURCE_NODE",
+      "displayName": "Aco Sombrio",
+      "role": "DARKSTEEL_ORE",
+      "sealable": false,
+      "position": {
+        "x": -10.0,
+        "y": 0.0,
+        "z": -8.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "objectId": "starter_ore_02",
+      "entityId": "00000000-0000-4000-8000-000000000302",
+      "entityType": "RESOURCE_NODE",
+      "displayName": "Aco Sombrio",
+      "role": "DARKSTEEL_ORE",
+      "sealable": false,
+      "position": {
+        "x": -6.0,
+        "y": 0.0,
+        "z": 8.0,
+        "yaw": 0.5
       }
     }
   ]

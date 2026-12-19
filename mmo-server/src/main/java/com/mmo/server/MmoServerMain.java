@@ -18,8 +18,9 @@ public final class MmoServerMain {
         WorldConfig config = args.length >= 2
                 ? WorldConfigLoader.load(Path.of(args[1]))
                 : WorldConfigLoader.loadDefault();
+        com.mmo.server.config.SkillCatalog skills = com.mmo.server.config.SkillCatalogLoader.loadDefault();
 
-        GameWorld world = new GameWorld(config);
+        GameWorld world = new GameWorld(config, skills, new java.util.Random());
         GameLoop loop = new GameLoop(world);
         MmoNettyServer server = new MmoNettyServer(world, port);
 
@@ -35,6 +36,8 @@ public final class MmoServerMain {
                         + " | world=" + config.world().worldId()
                         + " | tickRate=" + world.tickRateHz() + "Hz"
                         + " | mobs=" + world.mobCount()
+                        + " | worldObjects=" + world.worldObjectCount()
+                        + " | skills=" + skills.skills().size()
         );
 
         server.awaitShutdown();

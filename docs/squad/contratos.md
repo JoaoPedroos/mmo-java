@@ -14,7 +14,8 @@ Consumidores obrigatorios: `mmo-server-engineer`, `mmo-client-engine`, `mmo-qa-s
 ### EntityType (1 byte)
 - `0x01` = `PLAYER` (Personagem controlado por jogador)
 - `0x02` = `MONSTER` (Criatura/Mob hostil ou neutro gerenciado por IA autoritativa, ex: Goblin)
-- `0x03` = `NPC` (Personagem nao-jogavel estatico ou dialogavel)
+- `0x03` = `NPC` (Personagem nao-jogavel estatico ou dialogavel, ex: Ferreiro)
+- `0x04` = `RESOURCE_NODE` (Recurso coletavel no mapa aberto, ex: Veio de Aco Sombrio)
 
 ### EntityState (1 byte)
 - `0x01` = `ACTIVE` (Entidade ativa e interagivel no mundo)
@@ -37,3 +38,5 @@ Consumidores obrigatorios: `mmo-server-engineer`, `mmo-client-engine`, `mmo-qa-s
 | `0x20` | `ATTACK_REQUEST` | C -> S | `long targetUuidMostSig`, `long targetUuidLeastSig`, `short skillId` | `targetEntityId` nao nulo, `skillId >= 0` (`0` = ataque basico). Cliente envia apenas intencao; alcance, cooldown e dano sao 100% autoritativos no servidor. | CONCLUIDO |
 | `0x21` | `ENTITY_VITALS` | S -> C | `long uuidMostSig`, `long uuidLeastSig`, `int currentHp`, `int maxHp` | `entityId` nao nulo, `maxHp > 0`, `0 <= currentHp <= maxHp`. Sincroniza HP autoritativo no spawn, dano, reset/leash ou respawn. | CONCLUIDO |
 | `0x22` | `COMBAT_HIT` | S -> C | `long attackerUuidMostSig`, `long attackerUuidLeastSig`, `long targetUuidMostSig`, `long targetUuidLeastSig`, `short skillId`, `int damage`, `int targetRemainingHp` | `attackerEntityId` e `targetEntityId` nao nulos, `skillId >= 0`, `damage >= 0`, `targetRemainingHp >= 0`. Notifica evento visual de golpe/dano. | CONCLUIDO |
+| `0x23` | `INTERACT_REQUEST` | C -> S | `long targetUuidMostSig`, `long targetUuidLeastSig` | `targetEntityId` nao nulo. Intencao de minerar `RESOURCE_NODE` ou refinar arma no `NPC` Ferreiro; alcance, cooldown e RNG sao 100% autoritativos no servidor. | CONCLUIDO |
+| `0x24` | `PLAYER_PROGRESSION` | S -> C | `int combatLevel`, `int combatKills`, `int miningLevel`, `int miningCount`, `int oreBalance`, `int weaponRefineLevel`, `int totalAttackDamage`, `byte skillCount`, `short[skillCount] unlockedSkillIds` | `combatLevel > 0`, `miningLevel > 0`, `totalAttackDamage > 0`, contadores `>= 0`, `skillCount` entre `0..32`, cada `skillId >= 0`. Sincroniza maestrias, minerio, refino e skills despertadas. | CONCLUIDO |

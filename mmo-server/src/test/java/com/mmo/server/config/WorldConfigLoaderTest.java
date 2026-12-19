@@ -16,11 +16,18 @@ class WorldConfigLoaderTest {
     @Test
     void shouldLoadStarterEntitiesJsonMatchingDesignSpec() throws IOException {
         WorldConfig config = WorldConfigLoader.loadDefault();
+        SkillCatalog skills = SkillCatalogLoader.loadDefault();
 
-        assertEquals(1, config.schemaVersion());
+        assertEquals(2, config.schemaVersion());
         assertEquals("starter_plains", config.world().worldId());
         assertEquals(20, config.world().tickRateHz());
         assertEquals(0.0f, config.world().groundY());
+
+        assertEquals(3.0f, config.economy().miningRange());
+        assertEquals(2, config.economy().baseOreYield());
+        assertEquals(3, config.worldObjects().size());
+        assertEquals(6, skills.skills().size());
+        assertEquals("Ira do Ferreiro Lendario", skills.findById((short) 5).displayName());
 
         assertEquals(EntityType.PLAYER, config.playerDefaults().entityType());
         assertEquals(EntityState.ACTIVE, config.playerDefaults().initialState());

@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "awakenChanceOnKill": 0.45,
+  "guaranteeFirstAwaken": true,
+  "skills": [
+    {
+      "skillId": 0,
+      "code": "basic_strike",
+      "displayName": "Golpe Basico",
+      "rarity": "COMMON",
+      "unlockSource": "STARTER",
+      "awakenWeight": 0,
+      "damageMultiplier": 1.0,
+      "range": 2.6,
+      "cooldownMs": 700,
+      "sealable": false
+    },
+    {
+      "skillId": 1,
+      "code": "heavy_slash",
+      "displayName": "Corte Pesado",
+      "rarity": "COMMON",
+      "unlockSource": "AWAKEN_COMBAT",
+      "awakenWeight": 40,
+      "damageMultiplier": 1.6,
+      "range": 2.8,
+      "cooldownMs": 3000,
+      "sealable": false
+    },
+    {
+      "skillId": 2,
+      "code": "quick_lunge",
+      "displayName": "Investida Rapida",
+      "rarity": "UNCOMMON",
+      "unlockSource": "AWAKEN_COMBAT",
+      "awakenWeight": 28,
+      "damageMultiplier": 1.45,
+      "range": 3.6,
+      "cooldownMs": 2500,
+      "sealable": false
+    },
+    {
+      "skillId": 3,
+      "code": "anvil_impact",
+      "displayName": "Impacto da Bigorna",
+      "rarity": "RARE",
+      "unlockSource": "AWAKEN_COMBAT",
+      "awakenWeight": 18,
+      "damageMultiplier": 2.2,
+      "range": 3.0,
+      "cooldownMs": 5000,
+      "sealable": true
+    },
+    {
+      "skillId": 4,
+      "code": "flame_blade",
+      "displayName": "Lamina Flamejante",
+      "rarity": "EPIC",
+      "unlockSource": "AWAKEN_COMBAT",
+      "awakenWeight": 10,
+      "damageMultiplier": 2.8,
+      "range": 3.4,
+      "cooldownMs": 7000,
+      "sealable": true
+    },
+    {
+      "skillId": 5,
+      "code": "legendary_smith_wrath",
+      "displayName": "Ira do Ferreiro Lendario",
+      "rarity": "MYTHIC",
+      "unlockSource": "AWAKEN_COMBAT",
+      "awakenWeight": 4,
+      "damageMultiplier": 4.2,
+      "range": 4.0,
+      "cooldownMs": 12000,
+      "sealable": true
+    }
+  ]
+}

@@ -267,7 +267,7 @@ class PacketCodecTest {
         UUID uuid = UUID.randomUUID();
         UUID targetUuid = UUID.randomUUID();
 
-        assertEquals(10, PacketType.values().length);
+        assertEquals(12, PacketType.values().length);
         for (PacketType type : PacketType.values()) {
             assertEquals(type, PacketType.fromOpcode(type.opcode()));
         }
@@ -301,6 +301,12 @@ class PacketCodecTest {
 
         assertEquals(PacketType.COMBAT_HIT, new Packet.CombatHit(uuid, targetUuid, (short) 0, 25, 95).type());
         assertEquals((byte) 0x22, PacketType.COMBAT_HIT.opcode());
+
+        assertEquals(PacketType.INTERACT_REQUEST, new Packet.InteractRequest(targetUuid).type());
+        assertEquals((byte) 0x23, PacketType.INTERACT_REQUEST.opcode());
+
+        assertEquals(PacketType.PLAYER_PROGRESSION, new Packet.PlayerProgression(1, 0, 1, 0, 0, 0, 25, List.of((short) 0)).type());
+        assertEquals((byte) 0x24, PacketType.PLAYER_PROGRESSION.opcode());
     }
 
     @ParameterizedTest
@@ -755,5 +761,39 @@ class PacketCodecTest {
                 .putLong(1L).putLong(2L).putLong(3L).putLong(4L).putShort((short) 0) // faltam damage e remHp
                 .array();
         assertThrows(ProtocolException.class, () -> PacketCodec.decode(truncatedHit));
+    }
+
+    @Test
+    void shouldEncodeDecodeAndValidateSprint6InteractAndProgressionPackets() {
+        UUID nodeId = UUID.randomUUID();
+        Packet.InteractRequest interact = new Packet.InteractRequest(nodeId);
+        byte[] interactFrame = PacketCodec.encode(interact);
+        assertEquals(4 + 17, interactFrame.length);
+        assertEquals(interact, PacketCodec.decode(interactFrame));
+
+        Packet.PlayerProgression prog = new Packet.PlayerProgression(
+                3, 5, 2, 8, 14, 2, 37, List.of((short) 0, (short) 3, (short) 5)
+        );
+        byte[] progFrame = PacketCodec.encode(prog);
+        assertEquals(4 + 1 + 28 + 1 + 6, progFrame.length);
+        assertEquals(prog, PacketCodec.decode(progFrame));
+
+        // Rejeicoes de validacao
+        assertThrows(ProtocolException.class, () -> new Packet.InteractRequest(null));
+        assertThrows(ProtocolException.class, () -> new Packet.PlayerProgression(0, 0, 1, 0, 0, 0, 25, List.of((short) 0)));
+        assertThrows(ProtocolException.class, () -> new Packet.PlayerProgression(1, -1, 1, 0, 0, 0, 25, List.of((short) 0)));
+        assertThrows(ProtocolException.class, () -> new Packet.PlayerProgression(1, 0, 1, 0, -5, 0, 25, List.of((short) 0)));
+        assertThrows(ProtocolException.class, () -> new Packet.PlayerProgression(1, 0, 1, 0, 0, 0, 0, List.of((short) 0)));
+        assertThrows(ProtocolException.class, () -> new Packet.PlayerProgression(1, 0, 1, 0, 0, 0, 25, null));
+        assertThrows(ProtocolException.class, () -> new Packet.PlayerProgression(1, 0, 1, 0, 0, 0, 25, List.of((short) -1)));
+
+        // Frame forjado com skillCount acima do limite (33 > 32)
+        byte[] tooManySkills = ByteBuffer.allocate(4 + 1 + 28 + 1)
+                .putInt(30)
+                .put(PacketType.PLAYER_PROGRESSION.opcode())
+                .putInt(1).putInt(0).putInt(1).putInt(0).putInt(0).putInt(0).putInt(25)
+                .put((byte) (Packet.MAX_UNLOCKED_SKILLS + 1))
+                .array();
+        assertThrows(ProtocolException.class, () -> PacketCodec.decode(tooManySkills));
     }
 }

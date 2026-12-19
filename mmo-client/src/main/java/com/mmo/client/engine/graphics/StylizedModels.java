@@ -268,6 +268,23 @@ public final class StylizedModels {
         return b.build();
     }
 
+    /**
+     * Veio de Aco Sombrio (RESOURCE_NODE): rocha escura de obsidiana com cristais azul-violeta brilhantes.
+     */
+    public static MeshData createOreVeinMesh() {
+        Builder b = new Builder(7 * 36);
+        // Base rochosa escura
+        b.addBox(0.0f, 0.0f, 0.0f, 1.35f, 0.55f, 1.25f, 0.22f, 0.24f, 0.28f);
+        b.addBox(-0.22f, 0.45f, 0.12f, 0.78f, 0.48f, 0.72f, 0.28f, 0.30f, 0.35f);
+        b.addBox(0.28f, 0.40f, -0.18f, 0.68f, 0.40f, 0.62f, 0.25f, 0.27f, 0.32f);
+        // Cristais de Aco Sombrio (azul-violeta vibrante)
+        b.addBox(0.05f, 0.75f, 0.02f, 0.30f, 0.78f, 0.30f, 0.34f, 0.42f, 0.96f);
+        b.addBox(-0.34f, 0.68f, -0.14f, 0.22f, 0.54f, 0.22f, 0.48f, 0.32f, 0.94f);
+        b.addBox(0.36f, 0.62f, 0.22f, 0.20f, 0.46f, 0.20f, 0.28f, 0.58f, 0.98f);
+        b.addBox(-0.08f, 0.50f, 0.40f, 0.18f, 0.36f, 0.18f, 0.42f, 0.36f, 0.92f);
+        return b.build();
+    }
+
     private static final class Builder {
         private float[] pos;
         private float[] col;

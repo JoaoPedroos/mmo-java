@@ -10,6 +10,7 @@ public sealed interface ServerCommand permits
         ServerCommand.Move,
         ServerCommand.Chat,
         ServerCommand.Attack,
+        ServerCommand.Interact,
         ServerCommand.Disconnect,
         ServerCommand.UpdatePlayerState {
 
@@ -44,6 +45,13 @@ public sealed interface ServerCommand permits
 
     record Attack(UUID sessionId, UUID targetEntityId, short skillId) implements ServerCommand {
         public Attack {
+            Objects.requireNonNull(sessionId, "sessionId");
+            Objects.requireNonNull(targetEntityId, "targetEntityId");
+        }
+    }
+
+    record Interact(UUID sessionId, UUID targetEntityId) implements ServerCommand {
+        public Interact {
             Objects.requireNonNull(sessionId, "sessionId");
             Objects.requireNonNull(targetEntityId, "targetEntityId");
         }

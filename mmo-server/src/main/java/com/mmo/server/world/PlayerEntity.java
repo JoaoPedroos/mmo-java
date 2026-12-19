@@ -1,14 +1,18 @@
 package com.mmo.server.world;
 
+import com.mmo.server.config.SkillCatalog;
 import com.mmo.shared.model.EntityState;
 import com.mmo.shared.model.EntityType;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 public final class PlayerEntity {
 
     private final UUID entityId;
+    private final UUID weaponId;
     private final String name;
     private final SessionSender sender;
     private final boolean sealable;
@@ -26,7 +30,19 @@ public final class PlayerEntity {
     private boolean hasPendingMove;
     private float pendingTargetX;
     private float pendingTargetZ;
-    private int attackCooldownTicks;
+
+    // Cooldowns e progressao por acao (arrays primitivos: zero alocacao no tick)
+    private final boolean[] unlockedSkills = new boolean[SkillCatalog.MAX_SKILL_ID + 1];
+    private final int[] skillCooldownTicks = new int[SkillCatalog.MAX_SKILL_ID + 1];
+    private final List<Short> unlockedSkillOrder = new ArrayList<>();
+    private int interactCooldownTicks;
+
+    private int combatLevel = 1;
+    private int combatKills = 0;
+    private int miningLevel = 1;
+    private int miningCount = 0;
+    private int oreBalance = 0;
+    private int weaponRefineLevel = 0;
 
     public PlayerEntity(
             UUID entityId,
@@ -42,6 +58,7 @@ public final class PlayerEntity {
             float spawnYaw
     ) {
         this.entityId = Objects.requireNonNull(entityId, "entityId");
+        this.weaponId = UUID.randomUUID();
         this.name = Objects.requireNonNull(name, "name");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.state = Objects.requireNonNull(initialState, "initialState");
@@ -53,10 +70,15 @@ public final class PlayerEntity {
         this.y = spawnY;
         this.z = spawnZ;
         this.yaw = spawnYaw;
+        unlockSkill(GameWorld.BASIC_ATTACK_SKILL_ID);
     }
 
     public UUID entityId() {
         return entityId;
+    }
+
+    public UUID weaponId() {
+        return weaponId;
     }
 
     public EntityType entityType() {
@@ -114,18 +136,130 @@ public final class PlayerEntity {
         this.hp = maxHp;
     }
 
-    public int attackCooldownTicks() {
-        return attackCooldownTicks;
+    public boolean hasSkill(short skillId) {
+        return skillId >= 0 && skillId < unlockedSkills.length && unlockedSkills[skillId];
     }
 
-    public void setAttackCooldownTicks(int ticks) {
-        this.attackCooldownTicks = Math.max(0, ticks);
-    }
-
-    public void decrementAttackCooldown() {
-        if (attackCooldownTicks > 0) {
-            attackCooldownTicks--;
+    public boolean unlockSkill(short skillId) {
+        if (skillId < 0 || skillId >= unlockedSkills.length || unlockedSkills[skillId]) {
+            return false;
         }
+        unlockedSkills[skillId] = true;
+        unlockedSkillOrder.add(skillId);
+        return true;
+    }
+
+    public int unlockedSkillCount() {
+        return unlockedSkillOrder.size();
+    }
+
+    public List<Short> unlockedSkillIdsSnapshot() {
+        return List.copyOf(unlockedSkillOrder);
+    }
+
+    public int skillCooldownTicks(short skillId) {
+        if (skillId < 0 || skillId >= skillCooldownTicks.length) {
+            return Integer.MAX_VALUE;
+        }
+        return skillCooldownTicks[skillId];
+    }
+
+    public void setSkillCooldownTicks(short skillId, int ticks) {
+        if (skillId >= 0 && skillId < skillCooldownTicks.length) {
+            skillCooldownTicks[skillId] = Math.max(0, ticks);
+        }
+    }
+
+    public int interactCooldownTicks() {
+        return interactCooldownTicks;
+    }
+
+    public void setInteractCooldownTicks(int ticks) {
+        this.interactCooldownTicks = Math.max(0, ticks);
+    }
+
+    public void decrementCooldowns() {
+        for (int i = 0; i < skillCooldownTicks.length; i++) {
+            if (skillCooldownTicks[i] > 0) {
+                skillCooldownTicks[i]--;
+            }
+        }
+        if (interactCooldownTicks > 0) {
+            interactCooldownTicks--;
+        }
+    }
+
+    public void resetCombatCooldowns() {
+        for (int i = 0; i < skillCooldownTicks.length; i++) {
+            skillCooldownTicks[i] = 0;
+        }
+    }
+
+    public int combatLevel() {
+        return combatLevel;
+    }
+
+    public int combatKills() {
+        return combatKills;
+    }
+
+    public boolean recordMobKill(int killsPerLevel) {
+        this.combatKills++;
+        int newLevel = 1 + (this.combatKills / Math.max(1, killsPerLevel));
+        if (newLevel > this.combatLevel) {
+            this.combatLevel = newLevel;
+            this.level = newLevel;
+            return true;
+        }
+        return false;
+    }
+
+    public int miningLevel() {
+        return miningLevel;
+    }
+
+    public int miningCount() {
+        return miningCount;
+    }
+
+    public boolean recordMining(int oresExtracted, int oresPerLevel) {
+        if (oresExtracted <= 0) {
+            return false;
+        }
+        this.miningCount += oresExtracted;
+        this.oreBalance += oresExtracted;
+        int newLevel = 1 + (this.miningCount / Math.max(1, oresPerLevel));
+        if (newLevel > this.miningLevel) {
+            this.miningLevel = newLevel;
+            return true;
+        }
+        return false;
+    }
+
+    public int oreBalance() {
+        return oreBalance;
+    }
+
+    public void addOre(int amount) {
+        if (amount > 0) {
+            this.oreBalance += amount;
+        }
+    }
+
+    public boolean spendOre(int amount) {
+        if (amount <= 0 || this.oreBalance < amount) {
+            return false;
+        }
+        this.oreBalance -= amount;
+        return true;
+    }
+
+    public int weaponRefineLevel() {
+        return weaponRefineLevel;
+    }
+
+    public void setWeaponRefineLevel(int weaponRefineLevel) {
+        this.weaponRefineLevel = Math.max(0, weaponRefineLevel);
     }
 
     public float x() {

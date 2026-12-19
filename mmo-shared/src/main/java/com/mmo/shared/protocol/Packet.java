@@ -4,6 +4,7 @@ import com.mmo.shared.model.EntityState;
 import com.mmo.shared.model.EntityType;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 
 public sealed interface Packet permits
@@ -16,10 +17,13 @@ public sealed interface Packet permits
         Packet.EntityDespawn,
         Packet.AttackRequest,
         Packet.EntityVitals,
-        Packet.CombatHit {
+        Packet.CombatHit,
+        Packet.InteractRequest,
+        Packet.PlayerProgression {
 
     int MAX_NAME_BYTES = 32;
     int MAX_MESSAGE_BYTES = 256;
+    int MAX_UNLOCKED_SKILLS = 32;
 
     PacketType type();
 
@@ -179,6 +183,53 @@ public sealed interface Packet permits
         @Override
         public PacketType type() {
             return PacketType.COMBAT_HIT;
+        }
+    }
+
+    record InteractRequest(UUID targetEntityId) implements Packet {
+        public InteractRequest {
+            validateNotNull("targetEntityId", targetEntityId);
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.INTERACT_REQUEST;
+        }
+    }
+
+    record PlayerProgression(
+            int combatLevel,
+            int combatKills,
+            int miningLevel,
+            int miningCount,
+            int oreBalance,
+            int weaponRefineLevel,
+            int totalAttackDamage,
+            List<Short> unlockedSkillIds
+    ) implements Packet {
+        public PlayerProgression {
+            if (combatLevel <= 0 || miningLevel <= 0 || totalAttackDamage <= 0) {
+                throw new ProtocolException("combatLevel, miningLevel e totalAttackDamage devem ser > 0.");
+            }
+            if (combatKills < 0 || miningCount < 0 || oreBalance < 0 || weaponRefineLevel < 0) {
+                throw new ProtocolException("Contadores de progressao nao podem ser negativos.");
+            }
+            validateNotNull("unlockedSkillIds", unlockedSkillIds);
+            if (unlockedSkillIds.size() > MAX_UNLOCKED_SKILLS) {
+                throw new ProtocolException("Quantidade de skills excede limite: " + unlockedSkillIds.size());
+            }
+            for (int i = 0; i < unlockedSkillIds.size(); i++) {
+                Short skillId = unlockedSkillIds.get(i);
+                if (skillId == null || skillId < 0) {
+                    throw new ProtocolException("skillId invalido na lista de progressao: " + skillId);
+                }
+            }
+            unlockedSkillIds = List.copyOf(unlockedSkillIds);
+        }
+
+        @Override
+        public PacketType type() {
+            return PacketType.PLAYER_PROGRESSION;
         }
     }
 
