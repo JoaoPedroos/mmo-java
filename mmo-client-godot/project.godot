@@ -1,0 +1,24 @@
+; Engine configuration file.
+; Compatível com Godot 4.2, 4.3 e 4.4+
+
+config_version=5
+
+[application]
+
+config/name="MMO Java - Edicao Lineage / Avatara (Godot 4)"
+config/description="Cliente 3D MMORPG estilo Lineage 2 / Shaiya / Avatara conectado ao mmo-server autoritativo em Java 21 + Netty."
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.3", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+textures/canvas_textures/default_texture_filter=1

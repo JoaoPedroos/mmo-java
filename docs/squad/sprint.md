@@ -1,8 +1,13 @@
 # Quadro da Sprint - mmo-java
 
 ## Sprint Ativa
-- **Sprint:** Sprint 12 - Edicao AVATARA (Mapa Medieval & 5 Avatares 3D Esculpidos, Camera 2.5D Quarter-View, Click-to-Move / Target Lock, VFX 3D & HUD Dark-Gold com CP e Guia de Missao) — **CONCLUIDA / APROVADA**
-- **Objetivo:** Elevar o design 3D e a experiencia completa para o padrao **AVATARA**: substituir primitivas por modelos 3D esculpidos profissionais (CC0 KayKit Medieval + Adventurers + Dungeon Remastered) no mapa medieval e nos 5 Avatares de classe (+ classe `Arcanista`), adicionar camera `AVATARA_QUARTER` (2.5D isometrica 360), **Click-to-Move / Target Lock / Click-to-Interact**, aneis magicos e ondas de skill 3D (`CombatVfxManager`) e HUD **Dark-Obsidian & Ouro** com **Poder de Combate (`CP`)**, **Nametags 3D->2D** e **Tracker de Missao Ativa**.
+- **Sprint:** Sprint 13 - Base do Cliente 3D em Godot 4 (Estilo Lineage 2 / Shaiya / Avatara conectado ao `mmo-server` Java) — **CONCLUIDA / PRONTA PARA TESTE**
+- **Objetivo:** Criar a nova base visual do cliente 3D em **Godot 4** (`mmo-client-godot/`) mantendo 100% do servidor autoritativo Java 21 + Netty (`mmo-server`) e o protocolo binario (`mmo-shared`) intactos:
+  - Cliente TCP binario byte-a-byte compativel (`MmoNetClient.gd`, todos os 12 opcodes `0x01`..`0x24`).
+  - Mundo 3D medieval com iluminacao PBR real, sombras suaves, ACES Filmic, Bloom/Glow, neblina de horizonte, terreno esculpido, forja com fogo/brasas (`GPUParticles3D`), mina de Aco Sombrio com cristais luminosos e Arena das Ruinas com braseiros.
+  - Sistema de personagens com proporcao humana realista (1.82m) pronto para modelos **Mixamo `.glb` com `AnimationPlayer`** (auto-carregamento + animacoes Idle/Run/Attack + `goblin_scout.glb` e `boss_chest_gold.glb`).
+  - Camera 3 modos (`LINEAGE_3D`, `AVATARA_25D`, `TACTICAL_TOP`), Click-to-Move, Target Lock, Auto-Combate `[B]`, Skills `[1..6]` e Cura `[Q]`.
+  - HUD MMORPG classica Dark-Gold com fontes nitidas, retrato e 7 icones de skills/pocao pintados, chat `[Enter]`, tracker de missao e modais `[C]`/`[I]`/`[M]`.
 
 ## Historico de Sprints Concluidas
 - **[Sprint 1 & 2]** Monorepo Gradle, `mmo-shared` inicial e `mmo-client` OpenGL 3.3 com camera orbital concluidos.
@@ -16,4 +21,5 @@
 - **[Sprint 9 - APROVADA]** Persistencia JSON assincrona/atomica (`UUID` + `EntityState`), Pocao de Cura `[Q]` (+ Auto-Cura no `[B]`), regeneracao na Vila Segura, HP escalando por Maestria de Combate e Minimapa MMORPG ao vivo (100/100 testes, commit `d3c0125`).
 - **[Sprint 10 - APROVADA]** Chat in-game `[Enter]`, Classes evoluiveis (`Guerreiro`, `Minerador`, `Ferreiro`, `Ferreiro Lendario`), Forja de Armas (`UUID` + raridades) e Mercado atomico de Aco Sombrio entre jogadores (104/104 testes, commit `67ed8fd`).
 - **[Sprint 11 & 11.5 - APROVADA]** Modais clicaveis `[C/I/M]`, gate de nivel minimo no Mercado (`minMarketSellLevel = 2`), drop negociavel no Bau do Boss e loader `.glb` multi-malha (107/107 testes, commits `e6250af`..`8712784`).
-- **[Sprint 12 - APROVADA]** Edicao AVATARA: Mapa Medieval 3D esculpido (122k tris em 3 draw calls), 5 Avatares 3D esculpidos por classe (+ `Arcanista` e `Bau Dourado`), Camera 2.5D Quarter-View, Click-to-Move/Target Lock, VFX 3D de Skills e HUD Dark-Gold com `CP`, Nametags e Guia de Missao (111/111 testes).
+- **[Sprint 12 - APROVADA]** Edicao AVATARA no cliente LWJGL + classe `Arcanista` no servidor autoritativo (111/111 testes, commit `676b082`).
+- **[Sprint 13 - CONCLUIDA]** Nova base do cliente 3D em **Godot 4** (`mmo-client-godot/`) estilo Lineage 2 / Shaiya / Avatara conectado diretamente ao `mmo-server` Java (111/111 testes Gradle verdes).

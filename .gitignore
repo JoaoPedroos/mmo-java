@@ -12,3 +12,4 @@ out/
 .env
 data/saves/
 mmo-player.cfg
+mmo-client-godot/.godot/
