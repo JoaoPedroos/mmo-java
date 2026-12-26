@@ -2,19 +2,22 @@ package com.mmo.client.engine.camera;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 /**
- * Camera 3a pessoa com suporte a dois modos alternaveis (tecla V):
- * - FREE_ORBITAL: camera livre 3D estilo Lineage 2 / Shaiya / Avatara livre.
- * - TOP_DOWN_ARCADE: camera elevada estilo arcade/2.5D (Avatara / Ragnarok / Albion).
+ * Camera 3a pessoa com suporte a tres modos alternaveis (tecla V / botao CAM):
+ * - AVATARA_QUARTER: camera 2.5D isometrica/quarter-view inclinada (40 graus, FOV 38 graus, rotacao 360) estilo AVATARA / Lost Ark.
+ * - FREE_ORBITAL: camera livre 3D nas costas do heroi estilo MIR4 / Lineage 2 / Shaiya.
+ * - TOP_DOWN_ARCADE: camera tatica elevada estilo arcade/Ragnarok.
  *
- * Reutiliza vetores e matrizes para evitar alocacoes no loop de renderizacao.
+ * Reutiliza vetores e matrizes pre-alocados para zero alocacao no loop de renderizacao.
  */
 public final class OrbitalCamera {
 
     public enum Mode {
         FREE_ORBITAL,
-        TOP_DOWN_ARCADE
+        TOP_DOWN_ARCADE,
+        AVATARA_QUARTER
     }
 
     public static final float MIN_PITCH_RAD = (float) Math.toRadians(8.0);
@@ -32,8 +35,17 @@ public final class OrbitalCamera {
     public static final float TOP_DOWN_MIN_DISTANCE = 9.0f;
     public static final float TOP_DOWN_MAX_DISTANCE = 25.0f;
 
-    private static final float FREE_FOV_RAD = (float) Math.toRadians(60.0);
+    public static final float AVATARA_PITCH_RAD = (float) Math.toRadians(40.0);
+    public static final float AVATARA_MIN_PITCH_RAD = (float) Math.toRadians(24.0);
+    public static final float AVATARA_MAX_PITCH_RAD = (float) Math.toRadians(64.0);
+    public static final float AVATARA_DEFAULT_YAW_RAD = 0.42f;
+    public static final float AVATARA_DEFAULT_DISTANCE = 14.5f;
+    public static final float AVATARA_MIN_DISTANCE = 7.0f;
+    public static final float AVATARA_MAX_DISTANCE = 23.5f;
+
+    private static final float FREE_FOV_RAD = (float) Math.toRadians(58.0);
     private static final float TOP_DOWN_FOV_RAD = (float) Math.toRadians(42.0);
+    private static final float AVATARA_FOV_RAD = (float) Math.toRadians(38.0);
     private static final float TRANSITION_RATE = 10.0f;
     private static final float NEAR_PLANE = 0.1f;
     private static final float FAR_PLANE = 250.0f;
@@ -46,19 +58,27 @@ public final class OrbitalCamera {
 
     private final Matrix4f viewMatrix = new Matrix4f();
     private final Matrix4f projectionMatrix = new Matrix4f();
+    private final Matrix4f invViewProj = new Matrix4f();
+    private final Vector4f rayNear = new Vector4f();
+    private final Vector4f rayFar = new Vector4f();
 
     private Mode mode = Mode.FREE_ORBITAL;
     private float aspectRatio = 16.0f / 9.0f;
 
     // Estado desejado do modo livre (preservado ao alternar modos)
     private float freeYawRad = 0.0f;
-    private float freePitchRad = (float) Math.toRadians(28.0);
-    private float freeDistance = 10.0f;
+    private float freePitchRad = (float) Math.toRadians(26.0);
+    private float freeDistance = 9.5f;
 
-    // Orientacao, inclinacao e distancia configuraveis no modo top-down (dentro de limites seguros)
+    // Estado do modo Top-Down Arcade
     private float topDownYawRad = TOP_DOWN_YAW_RAD;
     private float topDownPitchRad = TOP_DOWN_PITCH_RAD;
     private float topDownDistance = TOP_DOWN_DEFAULT_DISTANCE;
+
+    // Estado do modo Avatara Quarter-View (2.5D Action RPG com rotacao 360 livre)
+    private float avataraYawRad = AVATARA_DEFAULT_YAW_RAD;
+    private float avataraPitchRad = AVATARA_PITCH_RAD;
+    private float avataraDistance = AVATARA_DEFAULT_DISTANCE;
 
     // Estado ativo/renderizado (interpolado suavemente nas trocas de modo)
     private float yawRad = freeYawRad;
@@ -82,8 +102,36 @@ public final class OrbitalCamera {
         this.mode = newMode;
     }
 
+    /**
+     * Alterna imediatamente para um modo ja posicionando os angulos iniciais sem atraso (ideal no boot).
+     */
+    public void snapToMode(Mode newMode) {
+        if (newMode == null) {
+            return;
+        }
+        this.mode = newMode;
+        this.yawRad = desiredYawFor(newMode);
+        this.pitchRad = desiredPitchFor(newMode);
+        this.distance = desiredDistanceFor(newMode);
+        this.fovRad = desiredFovFor(newMode);
+        updateViewMatrix();
+        updateProjectionMatrix(aspectRatio);
+    }
+
     public Mode toggleMode() {
         this.mode = (this.mode == Mode.FREE_ORBITAL) ? Mode.TOP_DOWN_ARCADE : Mode.FREE_ORBITAL;
+        return this.mode;
+    }
+
+    /**
+     * Cicla entre os 3 modos estilo Avatara: AVATARA_QUARTER -> FREE_ORBITAL -> TOP_DOWN_ARCADE.
+     */
+    public Mode cycleAvataraModes() {
+        this.mode = switch (this.mode) {
+            case AVATARA_QUARTER -> Mode.FREE_ORBITAL;
+            case FREE_ORBITAL -> Mode.TOP_DOWN_ARCADE;
+            case TOP_DOWN_ARCADE -> Mode.AVATARA_QUARTER;
+        };
         return this.mode;
     }
 
@@ -96,11 +144,17 @@ public final class OrbitalCamera {
             return;
         }
         if (mode == Mode.TOP_DOWN_ARCADE) {
-            // Modo arcade permite girar lateralmente (-45..+45) e inclinar cima/baixo (40..76) com limites
             this.topDownYawRad = clamp(this.topDownYawRad + deltaYawRad, TOP_DOWN_MIN_YAW_RAD, TOP_DOWN_MAX_YAW_RAD);
             this.topDownPitchRad = clamp(this.topDownPitchRad + deltaPitchRad, TOP_DOWN_MIN_PITCH_RAD, TOP_DOWN_MAX_PITCH_RAD);
             this.yawRad = this.topDownYawRad;
             this.pitchRad = this.topDownPitchRad;
+            return;
+        }
+        if (mode == Mode.AVATARA_QUARTER) {
+            this.avataraYawRad = normalizeAngle(this.avataraYawRad + deltaYawRad);
+            this.avataraPitchRad = clamp(this.avataraPitchRad + deltaPitchRad, AVATARA_MIN_PITCH_RAD, AVATARA_MAX_PITCH_RAD);
+            this.yawRad = this.avataraYawRad;
+            this.pitchRad = this.avataraPitchRad;
             return;
         }
         this.freeYawRad = normalizeAngle(this.freeYawRad + deltaYawRad);
@@ -116,6 +170,9 @@ public final class OrbitalCamera {
         if (mode == Mode.TOP_DOWN_ARCADE) {
             this.topDownDistance = clamp(this.topDownDistance + deltaDistance, TOP_DOWN_MIN_DISTANCE, TOP_DOWN_MAX_DISTANCE);
             this.distance = this.topDownDistance;
+        } else if (mode == Mode.AVATARA_QUARTER) {
+            this.avataraDistance = clamp(this.avataraDistance + deltaDistance, AVATARA_MIN_DISTANCE, AVATARA_MAX_DISTANCE);
+            this.distance = this.avataraDistance;
         } else {
             this.freeDistance = clamp(this.freeDistance + deltaDistance, MIN_DISTANCE, MAX_DISTANCE);
             this.distance = this.freeDistance;
@@ -123,16 +180,16 @@ public final class OrbitalCamera {
     }
 
     /**
-     * Interpola suavemente angulo, distancia e FOV ao alternar entre camera livre e top-down.
+     * Interpola suavemente angulo, distancia e FOV ao alternar entre modos de camera.
      */
     public void update(float deltaTime) {
         if (!Float.isFinite(deltaTime) || deltaTime <= 0.0f) {
             return;
         }
-        float desiredYaw = (mode == Mode.TOP_DOWN_ARCADE) ? topDownYawRad : freeYawRad;
-        float desiredPitch = (mode == Mode.TOP_DOWN_ARCADE) ? topDownPitchRad : freePitchRad;
-        float desiredDistance = (mode == Mode.TOP_DOWN_ARCADE) ? topDownDistance : freeDistance;
-        float desiredFov = (mode == Mode.TOP_DOWN_ARCADE) ? TOP_DOWN_FOV_RAD : FREE_FOV_RAD;
+        float desiredYaw = desiredYawFor(mode);
+        float desiredPitch = desiredPitchFor(mode);
+        float desiredDistance = desiredDistanceFor(mode);
+        float desiredFov = desiredFovFor(mode);
 
         float alpha = Math.min(1.0f, 1.0f - (float) Math.exp(-TRANSITION_RATE * deltaTime));
 
@@ -146,6 +203,85 @@ public final class OrbitalCamera {
         if (Math.abs(fovRad - prevFov) > 1e-6f) {
             updateProjectionMatrix(aspectRatio);
         }
+    }
+
+    private float desiredYawFor(Mode m) {
+        return switch (m) {
+            case TOP_DOWN_ARCADE -> topDownYawRad;
+            case AVATARA_QUARTER -> avataraYawRad;
+            case FREE_ORBITAL -> freeYawRad;
+        };
+    }
+
+    private float desiredPitchFor(Mode m) {
+        return switch (m) {
+            case TOP_DOWN_ARCADE -> topDownPitchRad;
+            case AVATARA_QUARTER -> avataraPitchRad;
+            case FREE_ORBITAL -> freePitchRad;
+        };
+    }
+
+    private float desiredDistanceFor(Mode m) {
+        return switch (m) {
+            case TOP_DOWN_ARCADE -> topDownDistance;
+            case AVATARA_QUARTER -> avataraDistance;
+            case FREE_ORBITAL -> freeDistance;
+        };
+    }
+
+    private static float desiredFovFor(Mode m) {
+        return switch (m) {
+            case TOP_DOWN_ARCADE -> TOP_DOWN_FOV_RAD;
+            case AVATARA_QUARTER -> AVATARA_FOV_RAD;
+            case FREE_ORBITAL -> FREE_FOV_RAD;
+        };
+    }
+
+    /**
+     * Projeta um clique 2D da tela (mouseX, mouseY) no plano horizontal do chao (Y = groundY)
+     * para Click-to-Move e selecao de alvo estilo AVATARA. Zero alocacoes no heap.
+     */
+    public boolean unprojectToGroundXZ(
+            float mouseX,
+            float mouseY,
+            int screenWidth,
+            int screenHeight,
+            float groundY,
+            float[] outXZ
+    ) {
+        if (screenWidth <= 0 || screenHeight <= 0 || outXZ == null || outXZ.length < 2) {
+            return false;
+        }
+        float ndcX = (2.0f * mouseX / screenWidth) - 1.0f;
+        float ndcY = 1.0f - (2.0f * mouseY / screenHeight);
+
+        projectionMatrix.mul(viewMatrix, invViewProj).invert();
+        rayNear.set(ndcX, ndcY, -1.0f, 1.0f).mul(invViewProj);
+        rayFar.set(ndcX, ndcY, 1.0f, 1.0f).mul(invViewProj);
+        if (Math.abs(rayNear.w) < 1e-6f || Math.abs(rayFar.w) < 1e-6f) {
+            return false;
+        }
+        rayNear.div(rayNear.w);
+        rayFar.div(rayFar.w);
+
+        float dirX = rayFar.x - rayNear.x;
+        float dirY = rayFar.y - rayNear.y;
+        float dirZ = rayFar.z - rayNear.z;
+        if (Math.abs(dirY) < 1e-5f) {
+            return false;
+        }
+        float t = (groundY - rayNear.y) / dirY;
+        if (!Float.isFinite(t) || t <= 0.0f) {
+            return false;
+        }
+        float hitX = rayNear.x + dirX * t;
+        float hitZ = rayNear.z + dirZ * t;
+        if (!Float.isFinite(hitX) || !Float.isFinite(hitZ)) {
+            return false;
+        }
+        outXZ[0] = Math.max(-40.0f, Math.min(40.0f, hitX));
+        outXZ[1] = Math.max(-40.0f, Math.min(40.0f, hitZ));
+        return true;
     }
 
     public Matrix4f updateViewMatrix() {

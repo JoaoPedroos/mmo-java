@@ -194,7 +194,7 @@ public final class EngineWindow implements AutoCloseable {
                 chatInputActive = true;
                 chatBuffer.setLength(0);
             } else if (key == GLFW_KEY_V) {
-                OrbitalCamera.Mode activeMode = camera.toggleMode();
+                OrbitalCamera.Mode activeMode = camera.cycleAvataraModes();
                 System.out.println("[mmo-client] Camera alternada para: " + activeMode);
             } else if (key == GLFW_KEY_B) {
                 autoCombatTogglePending = true;

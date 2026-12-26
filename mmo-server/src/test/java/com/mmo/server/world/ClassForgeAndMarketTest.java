@@ -63,13 +63,24 @@ class ClassForgeAndMarketTest {
         world.tick();
         assertEquals(4, player.oreBalance(), "Minerador deve coletar 2 base + 2 bonus de classe = 4 Aco");
 
-        // 3. Tentar virar FERREIRO_LENDARIO sem requisitos deve ser bloqueado
+        // 3. ARCANISTA exige Combate Nv.2 ou 1 Skill Despertada (bloqueado no Nv.1 sem skill extra)
+        world.enqueue(new ServerCommand.Chat(sessionId, "/classe arcanista"));
+        world.tick();
+        assertEquals(PlayerClass.MINERADOR, player.playerClass());
+
+        // 4. Tentar virar FERREIRO_LENDARIO sem requisitos deve ser bloqueado
         world.enqueue(new ServerCommand.Chat(sessionId, "/classe lendario"));
         world.tick();
         assertEquals(PlayerClass.MINERADOR, player.playerClass());
 
-        // 4. Com skill Mitica (id 5), desbloqueia classe secreta FERREIRO_LENDARIO!
+        // 5. Com skill Mitica (id 5), desbloqueia tanto ARCANISTA (+28% dano, +15 HP) quanto FERREIRO_LENDARIO!
         player.unlockSkill((short) 5);
+        world.enqueue(new ServerCommand.Chat(sessionId, "/classe arcanista"));
+        world.tick();
+        assertEquals(PlayerClass.ARCANISTA, player.playerClass());
+        assertEquals(215, player.maxHp());
+        assertEquals(32, world.computePlayerTotalAttackDamage(player));
+
         world.enqueue(new ServerCommand.Chat(sessionId, "/classe lendario"));
         world.tick();
         assertEquals(PlayerClass.FERREIRO_LENDARIO, player.playerClass());

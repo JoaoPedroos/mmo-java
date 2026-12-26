@@ -358,6 +358,74 @@ public final class StylizedModels {
         return b.build();
     }
 
+    /**
+     * Anel magico runico 3D plano no chao (Target Lock, Aura do Heroi, Click-to-Move e Ondas de Skill estilo AVATARA).
+     */
+    public static MeshData createMagicRingMesh(
+            float innerRadius,
+            float outerRadius,
+            float yOffset,
+            float r,
+            float g,
+            float b,
+            boolean withCardinalPointers
+    ) {
+        if (!Float.isFinite(innerRadius) || !Float.isFinite(outerRadius) || innerRadius <= 0f || outerRadius <= innerRadius) {
+            throw new IllegalArgumentException("Raios invalidos para anel magico.");
+        }
+        int segments = 24;
+        Builder builder = new Builder((segments * 6) + (withCardinalPointers ? 24 : 0));
+        for (int i = 0; i < segments; i++) {
+            float a0 = (float) ((Math.PI * 2.0 * i) / segments);
+            float a1 = (float) ((Math.PI * 2.0 * (i + 1)) / segments);
+            float c0 = (float) Math.cos(a0);
+            float s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1);
+            float s1 = (float) Math.sin(a1);
+
+            builder.addQuad(
+                    c0 * innerRadius, yOffset, s0 * innerRadius,
+                    c0 * outerRadius, yOffset, s0 * outerRadius,
+                    c1 * outerRadius, yOffset, s1 * outerRadius,
+                    c1 * innerRadius, yOffset, s1 * innerRadius,
+                    r, g, b,
+                    0f, 1f, 0f
+            );
+        }
+
+        if (withCardinalPointers) {
+            float pr0 = outerRadius + 0.04f;
+            float pr1 = outerRadius + 0.24f;
+            float halfAng = 0.14f;
+            for (int k = 0; k < 4; k++) {
+                float baseAng = (float) (k * Math.PI * 0.5);
+                float tipX = (float) Math.cos(baseAng) * innerRadius * 0.84f;
+                float tipZ = (float) Math.sin(baseAng) * innerRadius * 0.84f;
+                float lX = (float) Math.cos(baseAng - halfAng) * pr1;
+                float lZ = (float) Math.sin(baseAng - halfAng) * pr1;
+                float rX = (float) Math.cos(baseAng + halfAng) * pr1;
+                float rZ = (float) Math.sin(baseAng + halfAng) * pr1;
+                builder.addTriangle(
+                        tipX, yOffset + 0.005f, tipZ,
+                        lX, yOffset + 0.005f, lZ,
+                        rX, yOffset + 0.005f, rZ,
+                        Math.min(1f, r * 1.15f), Math.min(1f, g * 1.15f), Math.min(1f, b * 1.15f),
+                        0f, 1f, 0f
+                );
+                float outTipX = (float) Math.cos(baseAng) * (pr1 + 0.12f);
+                float outTipZ = (float) Math.sin(baseAng) * (pr1 + 0.12f);
+                builder.addTriangle(
+                        (float) Math.cos(baseAng - 0.09f) * pr0, yOffset + 0.005f, (float) Math.sin(baseAng - 0.09f) * pr0,
+                        outTipX, yOffset + 0.005f, outTipZ,
+                        (float) Math.cos(baseAng + 0.09f) * pr0, yOffset + 0.005f, (float) Math.sin(baseAng + 0.09f) * pr0,
+                        r, g, b,
+                        0f, 1f, 0f
+                );
+            }
+        }
+        return builder.build();
+    }
+
     private static final class Builder {
         private float[] pos;
         private float[] col;

@@ -228,18 +228,20 @@ public final class ShaderProgram implements AutoCloseable {
                     vec3 l = normalize(uLightDir);
                     float ndotl = dot(n, l);
 
-                    // Iluminacao suave semi-estilizada para preservar detalhes da textura do .glb
-                    float lit = mix(0.58, 1.12, smoothstep(-0.25, 0.85, ndotl));
+                    // Iluminacao Golden-Hour estilizada estilo AVATARA para destacar texturas e armaduras .glb
+                    float sunBlend = smoothstep(-0.22, 0.82, ndotl);
+                    float lit = mix(0.60, 1.16, sunBlend);
 
                     vec3 viewDir = normalize(uCameraPos - vWorldPos);
                     float rim = 1.0 - max(dot(n, viewDir), 0.0);
-                    float rimFactor = smoothstep(0.65, 0.95, rim) * 0.14;
+                    float rimFactor = smoothstep(0.64, 0.96, rim) * 0.16;
+                    vec3 rimTint = vec3(1.00, 0.91, 0.72) * rimFactor;
 
-                    vec3 shadowTint = mix(vec3(0.88, 0.92, 1.0), vec3(1.0), smoothstep(0.0, 0.25, ndotl));
-                    vec3 finalColor = albedo * lit * shadowTint + vec3(rimFactor);
+                    vec3 lightTint = mix(vec3(0.86, 0.91, 1.03), vec3(1.04, 1.01, 0.95), smoothstep(-0.05, 0.35, ndotl));
+                    vec3 finalColor = albedo * lit * lightTint + rimTint;
 
                     float dist = length(uCameraPos - vWorldPos);
-                    float fogFactor = clamp((dist - 55.0) / 85.0, 0.0, 0.72);
+                    float fogFactor = clamp((dist - 58.0) / 88.0, 0.0, 0.70);
                     finalColor = mix(finalColor, uFogColor, fogFactor);
 
                     FragColor = vec4(clamp(finalColor, 0.0, 1.0), 1.0);

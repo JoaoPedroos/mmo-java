@@ -549,13 +549,17 @@ public final class GameWorld {
             sendSystemMessage(
                     player,
                     "[CLASSE] Atual: " + player.playerClass().displayName()
-                            + " | Troque com /classe guerreiro|minerador|ferreiro|lendario"
+                            + " | Troque com /classe guerreiro|arcanista|minerador|ferreiro|lendario"
             );
             return;
         }
         PlayerClass target = PlayerClass.parseCommandArg(arg);
         if (target == null) {
-            sendSystemMessage(player, "[CLASSE] Opcoes: guerreiro, minerador, ferreiro, lendario");
+            sendSystemMessage(player, "[CLASSE] Opcoes: guerreiro, arcanista, minerador, ferreiro, lendario");
+            return;
+        }
+        if (target == PlayerClass.ARCANISTA && player.combatLevel() < 2 && player.unlockedSkillCount() < 2) {
+            sendSystemMessage(player, "[CLASSE] Arcanista exige Combate Nv.2 ou 1 Skill Despertada.");
             return;
         }
         if (target == PlayerClass.FERREIRO && player.miningLevel() < 2 && player.oreBalance() < 6) {

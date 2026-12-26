@@ -73,6 +73,7 @@ public final class HudRenderer implements AutoCloseable {
             OrbitalCamera.Mode cameraMode,
             Matrix4f viewProjection,
             HudModalManager modalManager,
+            VisualEntity selectedTarget,
             float mouseX,
             float mouseY
     ) {
@@ -84,15 +85,16 @@ public final class HudRenderer implements AutoCloseable {
         vertexBuffer.clear();
 
         if (viewProjection != null) {
+            drawWorldNametags(screenWidth, screenHeight, worldState, selectedTarget, viewProjection);
             drawFloatingDamageTexts(screenWidth, screenHeight, hudState, viewProjection);
         }
         drawCharacterStatusCard(playerName, connected, worldState, hudState);
-        drawMinimapAndControls(screenWidth, worldState);
-        drawTopCenterContext(screenWidth, worldState, hudState);
+        drawMinimapAndQuestGuide(screenWidth, worldState, hudState);
+        drawTopCenterContext(screenWidth, worldState, hudState, selectedTarget);
         drawEventLogPanel(screenHeight, hudState);
         drawBottomActionBar(screenWidth, screenHeight, worldState, hudState, autoCombat, cameraMode);
         if (modalManager != null) {
-            drawModalsAndQuickMenu(screenWidth, screenHeight, worldState, hudState, modalManager, mouseX, mouseY);
+            drawModalsAndQuickMenu(screenWidth, screenHeight, worldState, hudState, autoCombat, modalManager, mouseX, mouseY);
         }
 
         if (vertexCount == 0) {
@@ -125,93 +127,202 @@ public final class HudRenderer implements AutoCloseable {
         }
     }
 
+    private void drawWorldNametags(
+            int screenWidth,
+            int screenHeight,
+            ClientWorldState worldState,
+            VisualEntity selectedTarget,
+            Matrix4f viewProjection
+    ) {
+        VisualEntity local = worldState.localPlayer();
+        int count = worldState.entityCount();
+        for (int i = 0; i < count; i++) {
+            VisualEntity e = worldState.entityAt(i);
+            if (e.isLocalPlayer()) {
+                continue;
+            }
+            if (local != null) {
+                float dx = e.renderX() - local.renderX();
+                float dz = e.renderZ() - local.renderZ();
+                if ((dx * dx + dz * dz) > (28.0f * 28.0f)) {
+                    continue;
+                }
+            }
+
+            float tagY = switch (e.entityType()) {
+                case MONSTER -> e.isBoss() ? 3.35f : 2.02f;
+                case NPC -> 2.38f;
+                case RESOURCE_NODE -> e.isBossChest() ? 1.55f : 1.75f;
+                case PLAYER -> 2.48f;
+            };
+            clipTmp.set(e.renderX(), e.renderY() + tagY, e.renderZ(), 1.0f).mul(viewProjection);
+            if (clipTmp.w <= 0.1f) {
+                continue;
+            }
+            float ndcX = clipTmp.x / clipTmp.w;
+            float ndcY = clipTmp.y / clipTmp.w;
+            if (ndcX < -1.05f || ndcX > 1.05f || ndcY < -1.05f || ndcY > 1.05f) {
+                continue;
+            }
+            float sx = (ndcX * 0.5f + 0.5f) * screenWidth;
+            float sy = (0.5f - ndcY * 0.5f) * screenHeight;
+
+            boolean isSelected = selectedTarget != null && selectedTarget.entityId().equals(e.entityId());
+            String rawName = HudState.sanitizeAscii(e.name());
+            String tag;
+            float r;
+            float g;
+            float b;
+            float scale = 1.25f;
+
+            if (e.isBoss()) {
+                tag = "<WORLD BOSS> " + rawName.toUpperCase();
+                r = 1.0f;
+                g = 0.82f;
+                b = 0.24f;
+                scale = 1.45f;
+            } else if (e.isBossChest()) {
+                tag = "[BAU LENDARIO] " + rawName + " [E]";
+                r = 1.0f;
+                g = 0.92f;
+                b = 0.32f;
+                scale = 1.40f;
+            } else if (e.entityType() == EntityType.NPC) {
+                tag = "[MESTRE] " + rawName;
+                r = 0.98f;
+                g = 0.86f;
+                b = 0.42f;
+                scale = 1.35f;
+            } else if (e.entityType() == EntityType.RESOURCE_NODE) {
+                tag = rawName + " [MINERAR]";
+                r = 0.66f;
+                g = 0.78f;
+                b = 1.0f;
+            } else if (e.entityType() == EntityType.MONSTER) {
+                tag = isSelected ? (">> " + rawName + " <<") : rawName;
+                r = isSelected ? 1.0f : 0.96f;
+                g = isSelected ? 0.88f : 0.62f;
+                b = isSelected ? 0.30f : 0.56f;
+            } else {
+                tag = rawName;
+                r = 0.56f;
+                g = 0.96f;
+                b = 1.0f;
+            }
+
+            float tw = textWidth(tag, scale);
+            float bx = sx - (tw * 0.5f) - 6f;
+            float by = sy - 4f;
+            drawRect(bx, by, tw + 12f, (8f * scale) + 7f, 0.03f, 0.04f, 0.07f, isSelected ? 0.82f : 0.56f);
+            if (isSelected || e.isBoss() || e.isBossChest()) {
+                drawBorder(bx, by, tw + 12f, (8f * scale) + 7f, 1.0f, r, g, b, 0.85f);
+            }
+            drawText(sx - (tw * 0.5f), sy, scale, tag, r, g, b, 0.98f);
+        }
+    }
+
     private void drawCharacterStatusCard(String playerName, boolean connected, ClientWorldState worldState, HudState hudState) {
         float x = 18f;
         float y = 18f;
-        float w = 348f;
-        float h = 148f;
+        float w = 296f;
+        float h = 158f;
 
-        drawPanel(x, y, w, h, 0.07f, 0.09f, 0.14f, 0.84f, 0.86f, 0.72f, 0.32f, 0.90f);
+        // Painel Dark-Obsidian & Ouro Polido estilo AVATARA
+        drawPanel(x, y, w, h, 0.05f, 0.06f, 0.10f, 0.90f, 0.90f, 0.74f, 0.30f, 0.96f);
+        drawRect(x + 2f, y + 2f, w - 4f, 28f, 0.12f, 0.10f, 0.06f, 0.92f);
 
         Packet.PlayerProgression prog = worldState.progression();
         VisualEntity local = worldState.localPlayer();
 
         String safeName = HudState.sanitizeAscii(playerName != null ? playerName : "Hero");
         int combatLv = prog != null ? prog.combatLevel() : 1;
-        String header = connected
-                ? safeName + "   NV." + combatLv
-                : safeName + " (OFFLINE)";
-        drawText(x + 14f, y + 10f, 1.95f, header, 0.98f, 0.94f, 0.80f, 1.0f);
-
-        // Badge da Classe evoluivel (estilo Overgeared)
-        String cls = hudState.playerClassLabel();
-        boolean isLegendary = cls.contains("LENDARIO");
-        drawText(x + 14f, y + 32f, 1.45f, "CLASSE: " + cls,
-                isLegendary ? 1.0f : 0.56f,
-                isLegendary ? 0.82f : 0.90f,
-                isLegendary ? 0.22f : 1.0f,
-                1.0f);
-
-        // Barra de HP
-        float barX = x + 14f;
-        float barY = y + 52f;
-        float barW = w - 28f;
-        float barH = 22f;
-        float hpRatio = (local != null && local.hasVitals()) ? local.hpRatio() : 1.0f;
         int curHp = (local != null && local.hasVitals()) ? local.currentHp() : 200;
         int maxHp = (local != null && local.hasVitals()) ? local.maxHp() : 200;
+        String cls = hudState.playerClassLabel();
+        int cp = HudState.computeCombatPower(prog, cls, maxHp);
 
-        drawRect(barX, barY, barW, barH, 0.14f, 0.15f, 0.18f, 0.95f);
-        drawRect(barX + 2f, barY + 2f, (barW - 4f) * hpRatio, barH - 4f, 0.20f, 0.78f, 0.34f, 0.98f);
-        drawBorder(barX, barY, barW, barH, 1.5f, 0.04f, 0.05f, 0.07f, 1.0f);
-        drawText(barX + 8f, barY + 5f, 1.6f, "HP  " + curHp + " / " + maxHp, 1.0f, 1.0f, 1.0f, 1.0f);
+        String header = connected
+                ? safeName + "  NV." + combatLv
+                : safeName + " (OFFLINE)";
+        drawText(x + 12f, y + 8f, 1.75f, header, 1.0f, 0.95f, 0.82f, 1.0f);
+
+        // Badge Dourado de PODER (CP) no canto direito do card (marca registrada do AVATARA / MIR4)
+        String cpText = "CP " + cp;
+        float cpW = textWidth(cpText, 1.55f);
+        drawText(x + w - cpW - 12f, y + 9f, 1.55f, cpText, 1.0f, 0.82f, 0.22f, 1.0f);
+
+        boolean isLegendary = cls.contains("LENDARIO");
+        drawText(x + 12f, y + 36f, 1.40f, "AVATAR: " + cls,
+                isLegendary ? 1.0f : 0.62f,
+                isLegendary ? 0.84f : 0.90f,
+                isLegendary ? 0.24f : 1.0f,
+                1.0f);
+
+        // Barra de HP com brilho esmeralda
+        float barX = x + 12f;
+        float barY = y + 56f;
+        float barW = w - 24f;
+        float barH = 22f;
+        float hpRatio = (local != null && local.hasVitals()) ? local.hpRatio() : 1.0f;
+
+        drawRect(barX, barY, barW, barH, 0.12f, 0.13f, 0.16f, 0.96f);
+        drawRect(barX + 2f, barY + 2f, (barW - 4f) * hpRatio, barH - 4f, 0.18f, 0.76f, 0.36f, 0.98f);
+        drawRect(barX + 2f, barY + 2f, (barW - 4f) * hpRatio, 5f, 0.42f, 0.95f, 0.56f, 0.45f);
+        drawBorder(barX, barY, barW, barH, 1.5f, 0.62f, 0.52f, 0.24f, 0.90f);
+        drawText(barX + 8f, barY + 5f, 1.55f, "HP  " + curHp + " / " + maxHp, 1.0f, 1.0f, 1.0f, 1.0f);
 
         // Arma & Dano
         int refineLv = prog != null ? prog.weaponRefineLevel() : 0;
         int dmg = prog != null ? prog.totalAttackDamage() : 25;
-        drawText(x + 14f, y + 86f, 1.65f, "ARMA +" + refineLv + "   DANO TOTAL: " + dmg, 0.96f, 0.80f, 0.34f, 1.0f);
+        drawText(x + 12f, y + 88f, 1.55f, "ARMA +" + refineLv + "   ATK: " + dmg, 0.98f, 0.82f, 0.34f, 1.0f);
 
         // Aco Sombrio & Mineracao
         int ore = prog != null ? prog.oreBalance() : 0;
         int minLv = prog != null ? prog.miningLevel() : 1;
-        drawRect(x + 14f, y + 114f, 12f, 12f, 0.44f, 0.48f, 0.98f, 1.0f);
-        drawBorder(x + 14f, y + 114f, 12f, 12f, 1f, 0.85f, 0.88f, 1.0f, 0.9f);
-        drawText(x + 32f, y + 114f, 1.65f, "ACO: " + ore + "   MINER. NV." + minLv, 0.78f, 0.84f, 1.0f, 1.0f);
+        drawRect(x + 12f, y + 116f, 11f, 11f, 0.48f, 0.42f, 0.98f, 1.0f);
+        drawBorder(x + 12f, y + 116f, 11f, 11f, 1f, 0.88f, 0.86f, 1.0f, 0.95f);
+        drawText(x + 28f, y + 115f, 1.50f, "ACO: " + ore + "   MINER. NV." + minLv, 0.78f, 0.86f, 1.0f, 1.0f);
+
+        int skillsCount = prog != null ? prog.unlockedSkillIds().size() : 1;
+        drawText(x + 12f, y + 138f, 1.25f, "SKILLS DESPERTADAS: " + skillsCount + " / 6", 0.74f, 0.78f, 0.86f, 0.92f);
     }
 
-    private void drawMinimapAndControls(int screenWidth, ClientWorldState worldState) {
-        float mapW = 196f;
-        float mapInner = 168f;
-        float mapH = 196f;
+    private void drawMinimapAndQuestGuide(int screenWidth, ClientWorldState worldState, HudState hudState) {
+        float mapW = 216f;
+        float mapInner = 188f;
+        float mapH = 216f;
         float x = screenWidth - mapW - 18f;
         float y = 18f;
 
-        drawPanel(x, y, mapW, mapH, 0.06f, 0.08f, 0.12f, 0.86f, 0.86f, 0.72f, 0.32f, 0.90f);
+        drawPanel(x, y, mapW, mapH, 0.05f, 0.06f, 0.10f, 0.90f, 0.90f, 0.74f, 0.30f, 0.95f);
 
         VisualEntity local = worldState.localPlayer();
         String coords = (local != null)
-                ? String.format(java.util.Locale.US, "MAPA  %d, %d", Math.round(local.renderX()), Math.round(local.renderZ()))
-                : "MAPA  OFFLINE";
-        drawText(x + 12f, y + 7f, 1.35f, coords, 0.98f, 0.90f, 0.62f, 1.0f);
+                ? String.format(java.util.Locale.US, "REINO MEDIEVAL  %d,%d", Math.round(local.renderX()), Math.round(local.renderZ()))
+                : "REINO MEDIEVAL";
+        drawText(x + 12f, y + 7f, 1.25f, coords, 0.98f, 0.88f, 0.54f, 1.0f);
 
         float mx = x + 14f;
         float my = y + 22f;
-        // Fundo verde-floresta do mapa (-40..+40)
-        drawRect(mx, my, mapInner, mapInner, 0.12f, 0.24f, 0.14f, 0.95f);
+        drawRect(mx, my, mapInner, mapInner, 0.11f, 0.23f, 0.13f, 0.96f);
 
-        // Vila Segura (-1, -1, raio 7.5)
-        float vx = mapCoord(mx, mapInner, -1.0f);
-        float vz = mapCoord(my, mapInner, -1.0f);
-        float vSize = (15.0f / 80.0f) * mapInner;
-        drawRect(vx - vSize * 0.5f, vz - vSize * 0.5f, vSize, vSize, 0.58f, 0.54f, 0.44f, 0.78f);
+        // Vila Segura (0, 0)
+        float vx = mapCoord(mx, mapInner, 0.0f);
+        float vz = mapCoord(my, mapInner, 0.0f);
+        float vSize = (18.0f / 80.0f) * mapInner;
+        drawRect(vx - vSize * 0.5f, vz - vSize * 0.5f, vSize, vSize, 0.62f, 0.56f, 0.44f, 0.82f);
 
-        // Arena do World Boss (24, -22, raio 8.5)
+        // Mina de Aco Sombrio (-23, -1.5)
+        float qx = mapCoord(mx, mapInner, -23.0f);
+        float qz = mapCoord(my, mapInner, -1.5f);
+        drawRect(qx - 9f, qz - 9f, 18f, 18f, 0.26f, 0.24f, 0.42f, 0.85f);
+
+        // Arena do World Boss (24, -22)
         float bx = mapCoord(mx, mapInner, 24.0f);
         float bz = mapCoord(my, mapInner, -22.0f);
-        float bSize = (17.0f / 80.0f) * mapInner;
-        drawRect(bx - bSize * 0.5f, bz - bSize * 0.5f, bSize, bSize, 0.46f, 0.14f, 0.18f, 0.85f);
+        float bSize = (18.0f / 80.0f) * mapInner;
+        drawRect(bx - bSize * 0.5f, bz - bSize * 0.5f, bSize, bSize, 0.48f, 0.14f, 0.18f, 0.88f);
 
-        // Entidades em tempo real
         int count = worldState.entityCount();
         for (int i = 0; i < count; i++) {
             VisualEntity e = worldState.entityAt(i);
@@ -237,26 +348,39 @@ public final class HudRenderer implements AutoCloseable {
             }
         }
 
-        // Jogador local sempre por cima no radar (branco com borda azul)
         if (local != null) {
             float px = mapCoord(mx, mapInner, local.renderX());
             float pz = mapCoord(my, mapInner, local.renderZ());
             drawRect(px - 4.0f, pz - 4.0f, 8f, 8f, 0.12f, 0.62f, 1.0f, 1.0f);
             drawRect(px - 2.2f, pz - 2.2f, 4.4f, 4.4f, 1.0f, 1.0f, 1.0f, 1.0f);
         }
-        drawBorder(mx, my, mapInner, mapInner, 1.5f, 0.35f, 0.40f, 0.48f, 0.90f);
+        drawBorder(mx, my, mapInner, mapInner, 1.5f, 0.68f, 0.56f, 0.26f, 0.90f);
 
-        // Painel compacto de controles logo abaixo do minimapa
-        float cy = y + mapH + 8f;
-        float ch = 138f;
-        drawPanel(x, cy, mapW, ch, 0.06f, 0.08f, 0.12f, 0.74f, 0.42f, 0.48f, 0.58f, 0.72f);
-        drawText(x + 10f, cy + 8f, 1.30f, "WASD     : MOVER", 0.88f, 0.92f, 0.96f, 0.95f);
-        drawText(x + 10f, cy + 25f, 1.30f, "1-6/ESP  : SKILLS", 0.88f, 0.92f, 0.96f, 0.95f);
-        drawText(x + 10f, cy + 42f, 1.30f, "Q        : POCAO CURA", 0.38f, 0.96f, 0.58f, 0.98f);
-        drawText(x + 10f, cy + 59f, 1.30f, "E        : BAU/MIN/FER", 0.98f, 0.88f, 0.44f, 0.98f);
-        drawText(x + 10f, cy + 76f, 1.30f, "B        : AUTO-COMBATE", 0.46f, 0.95f, 0.58f, 0.98f);
-        drawText(x + 10f, cy + 93f, 1.30f, "ENTER    : CHAT / CMD", 0.98f, 0.84f, 0.36f, 0.98f);
-        drawText(x + 10f, cy + 110f, 1.30f, "V / B.DIR: CAMERA", 0.88f, 0.92f, 0.96f, 0.95f);
+        // Tracker de Jornada / Missao Ativa estilo AVATARA logo abaixo do minimapa!
+        float qy = y + mapH + 8f;
+        float qh = 68f;
+        drawPanel(x, qy, mapW, qh, 0.06f, 0.07f, 0.12f, 0.88f, 0.92f, 0.76f, 0.30f, 0.92f);
+        String[] quest = HudState.computeActiveQuestLines(worldState.progression(), hudState.playerClassLabel());
+        drawText(x + 10f, qy + 8f, 1.25f, "[MISSAO] " + quest[0], 1.0f, 0.86f, 0.32f, 1.0f);
+        String obj = quest[1];
+        if (obj.length() > 28) {
+            int split = obj.lastIndexOf(' ', 27);
+            if (split <= 0) split = 27;
+            drawText(x + 10f, qy + 28f, 1.18f, obj.substring(0, split), 0.90f, 0.94f, 0.98f, 0.96f);
+            drawText(x + 10f, qy + 45f, 1.18f, obj.substring(split).trim(), 0.76f, 0.88f, 1.0f, 0.96f);
+        } else {
+            drawText(x + 10f, qy + 32f, 1.20f, obj, 0.90f, 0.94f, 0.98f, 0.96f);
+        }
+
+        // Resumo enxuto de controles (Mouse Click-to-Move + Teclado)
+        float cy = qy + qh + 8f;
+        float ch = 96f;
+        drawPanel(x, cy, mapW, ch, 0.05f, 0.06f, 0.10f, 0.74f, 0.44f, 0.48f, 0.58f, 0.72f);
+        drawText(x + 10f, cy + 8f, 1.22f, "CLIQUE ESQ : MOVER / ALVO", 1.0f, 0.90f, 0.48f, 0.98f);
+        drawText(x + 10f, cy + 25f, 1.22f, "WASD / 1-6 : MOVER / SKILL", 0.88f, 0.92f, 0.96f, 0.95f);
+        drawText(x + 10f, cy + 42f, 1.22f, "Q / E      : CURA / USAR", 0.42f, 0.96f, 0.60f, 0.98f);
+        drawText(x + 10f, cy + 59f, 1.22f, "C / I / M  : AVATAR/FORJA", 0.72f, 0.86f, 1.0f, 0.98f);
+        drawText(x + 10f, cy + 76f, 1.22f, "B.DIR / V  : GIRAR / CAM", 0.88f, 0.92f, 0.96f, 0.95f);
     }
 
     private static float mapCoord(float origin, float mapSize, float worldCoord) {
@@ -265,46 +389,55 @@ public final class HudRenderer implements AutoCloseable {
         return origin + (clamped * mapSize);
     }
 
-    private void drawTopCenterContext(int screenWidth, ClientWorldState worldState, HudState hudState) {
+    private void drawTopCenterContext(
+            int screenWidth,
+            ClientWorldState worldState,
+            HudState hudState,
+            VisualEntity selectedTarget
+    ) {
         float topY = 18f;
 
-        // 1. Toast celebratorio de Despertar de Skill
+        // 1. Toast celebratorio de Despertar de Skill / World Boss
         if (hudState.hasActiveBanner()) {
             String banner = hudState.bannerText();
             float bw = Math.min(screenWidth - 40f, Math.max(420f, textWidth(banner, 1.75f) + 36f));
             float bx = (screenWidth - bw) * 0.5f;
-            drawPanel(bx, topY, bw, 40f, 0.22f, 0.10f, 0.30f, 0.92f, 0.98f, 0.78f, 0.20f, 1.0f);
+            drawPanel(bx, topY, bw, 40f, 0.22f, 0.10f, 0.30f, 0.94f, 1.00f, 0.82f, 0.24f, 1.0f);
             float tx = bx + (bw - textWidth(banner, 1.75f)) * 0.5f;
             drawText(tx, topY + 13f, 1.75f, banner, 1.0f, 0.92f, 0.42f, 1.0f);
             topY += 48f;
         }
 
-        // 2. Alvo mais proximo (Goblin / World Boss) ou prompt contextual [E] (Bau / Ferreiro / Aco)
-        VisualEntity monster = worldState.findNearestMonster(16.0f);
-        if (monster != null && monster.hasVitals()) {
-            boolean isBoss = monster.isBoss();
-            float w = isBoss ? 380f : 280f;
+        // 2. Prioriza o Alvo Selecionado por Clique (Target Lock) ou o Monstro mais proximo
+        VisualEntity target = (selectedTarget != null && selectedTarget.hasVitals())
+                ? selectedTarget
+                : worldState.findNearestMonster(16.0f);
+        if (target != null && target.hasVitals()) {
+            boolean isBoss = target.isBoss();
+            boolean isLocked = selectedTarget != null && selectedTarget.entityId().equals(target.entityId());
+            float w = isBoss ? 396f : 296f;
             float h = isBoss ? 60f : 54f;
             float x = (screenWidth - w) * 0.5f;
             if (isBoss) {
-                drawPanel(x, topY, w, h, 0.16f, 0.05f, 0.09f, 0.90f, 0.98f, 0.78f, 0.22f, 1.0f);
+                drawPanel(x, topY, w, h, 0.14f, 0.04f, 0.08f, 0.92f, 1.00f, 0.80f, 0.22f, 1.0f);
             } else {
-                drawPanel(x, topY, w, h, 0.12f, 0.06f, 0.08f, 0.86f, 0.88f, 0.28f, 0.24f, 0.92f);
+                drawPanel(x, topY, w, h, 0.08f, 0.05f, 0.08f, 0.90f,
+                        isLocked ? 0.98f : 0.84f, isLocked ? 0.76f : 0.28f, 0.24f, 0.95f);
             }
 
-            String prefix = isBoss ? "[WORLD BOSS] " : "";
-            String label = prefix + HudState.sanitizeAscii(monster.name()).toUpperCase()
-                    + "   " + monster.currentHp() + " / " + monster.maxHp();
-            drawText(x + 12f, topY + 9f, isBoss ? 1.75f : 1.65f, label,
-                    1.0f, isBoss ? 0.90f : 0.88f, isBoss ? 0.46f : 0.86f, 1.0f);
+            String prefix = isBoss ? "[WORLD BOSS] " : (isLocked ? "[ALVO] " : "");
+            String label = prefix + HudState.sanitizeAscii(target.name()).toUpperCase()
+                    + "   " + target.currentHp() + " / " + target.maxHp();
+            drawText(x + 12f, topY + 9f, isBoss ? 1.75f : 1.60f, label,
+                    1.0f, isBoss ? 0.90f : 0.92f, isBoss ? 0.46f : 0.82f, 1.0f);
 
             float barX = x + 12f;
             float barY = topY + (isBoss ? 34f : 30f);
             float barW = w - 24f;
             float barH = isBoss ? 16f : 14f;
-            drawRect(barX, barY, barW, barH, 0.18f, 0.10f, 0.12f, 0.95f);
-            drawRect(barX + 1.5f, barY + 1.5f, (barW - 3f) * monster.hpRatio(), barH - 3f,
-                    isBoss ? 0.95f : 0.90f, isBoss ? 0.18f : 0.22f, isBoss ? 0.26f : 0.18f, 1.0f);
+            drawRect(barX, barY, barW, barH, 0.16f, 0.09f, 0.11f, 0.95f);
+            drawRect(barX + 1.5f, barY + 1.5f, (barW - 3f) * target.hpRatio(), barH - 3f,
+                    isBoss ? 0.96f : 0.90f, isBoss ? 0.18f : 0.22f, isBoss ? 0.26f : 0.18f, 1.0f);
             topY += h + 8f;
         }
 
@@ -526,14 +659,20 @@ public final class HudRenderer implements AutoCloseable {
             drawText(autoX + 24f, y + 38f, 1.75f, "OFF", 0.60f, 0.64f, 0.70f, 0.90f);
         }
 
-        // Badge CAMERA [V]
+        // Badge CAMERA [V] (3 modos estilo AVATARA)
         float camX = autoX + badgeW + gap;
-        boolean topDown = (cameraMode == OrbitalCamera.Mode.TOP_DOWN_ARCADE);
+        String camText = switch (cameraMode) {
+            case AVATARA_QUARTER -> "AVATARA";
+            case TOP_DOWN_ARCADE -> "TOP-DOWN";
+            case FREE_ORBITAL -> "LIVRE 3D";
+        };
+        boolean isAvataraCam = (cameraMode == OrbitalCamera.Mode.AVATARA_QUARTER);
         drawPanel(camX, y, badgeW, slotSize,
-                0.09f, 0.12f, 0.18f, 0.86f,
-                0.48f, 0.72f, 0.96f, 0.90f);
-        drawText(camX + 14f, y + 12f, 1.50f, "CAM [V]", 0.86f, 0.92f, 1.0f, 1.0f);
-        drawText(camX + 10f, y + 39f, 1.45f, topDown ? "TOP-DOWN" : "LIVRE 3D", 0.58f, 0.86f, 1.0f, 1.0f);
+                0.08f, 0.09f, 0.14f, 0.88f,
+                isAvataraCam ? 0.96f : 0.48f, isAvataraCam ? 0.78f : 0.72f, isAvataraCam ? 0.28f : 0.96f, 0.94f);
+        drawText(camX + 14f, y + 12f, 1.50f, "CAM [V]", 0.94f, 0.94f, 0.88f, 1.0f);
+        drawText(camX + 10f, y + 39f, 1.45f, camText,
+                isAvataraCam ? 1.0f : 0.58f, isAvataraCam ? 0.84f : 0.86f, isAvataraCam ? 0.30f : 1.0f, 1.0f);
     }
 
     private void drawModalsAndQuickMenu(
@@ -541,19 +680,22 @@ public final class HudRenderer implements AutoCloseable {
             int screenHeight,
             ClientWorldState worldState,
             HudState hudState,
+            AutoCombatController autoCombat,
             HudModalManager modalManager,
             float mouseX,
             float mouseY
     ) {
         List<HudModalManager.UiButton> buttons = modalManager.buildButtons(screenWidth, screenHeight);
 
-        // 1. Sempre desenha os 3 botoes rapidos [C] CLASSES | [I] FORJA | [M] MERCADO
+        // 1. Sempre desenha os 5 botoes rapidos ([C] AVATAR, [I] FORJA, [M] MERCADO, [B] AUTO, [V] CAM)
         HudModalManager.ModalType active = modalManager.activeModal();
-        for (int i = 0; i < Math.min(3, buttons.size()); i++) {
+        int quickCount = Math.min(HudModalManager.QUICK_BUTTON_COUNT, buttons.size());
+        for (int i = 0; i < quickCount; i++) {
             HudModalManager.UiButton b = buttons.get(i);
             boolean selected = (i == 0 && active == HudModalManager.ModalType.CLASSES)
                     || (i == 1 && active == HudModalManager.ModalType.FORGE)
-                    || (i == 2 && active == HudModalManager.ModalType.MARKET);
+                    || (i == 2 && active == HudModalManager.ModalType.MARKET)
+                    || (i == 3 && autoCombat.isEnabled());
             boolean hover = b.contains(mouseX, mouseY);
             drawUiButton(b, hover, selected);
         }
@@ -562,82 +704,82 @@ public final class HudRenderer implements AutoCloseable {
             return;
         }
 
-        // Fundo escurecido leve atras do modal
-        drawRect(0f, 0f, screenWidth, screenHeight, 0.02f, 0.03f, 0.06f, 0.42f);
+        // Fundo escurecido atras do modal
+        drawRect(0f, 0f, screenWidth, screenHeight, 0.02f, 0.02f, 0.05f, 0.52f);
 
         float mx = (screenWidth - HudModalManager.MODAL_W) * 0.5f;
         float my = (screenHeight - HudModalManager.MODAL_H) * 0.5f;
         drawPanel(mx, my, HudModalManager.MODAL_W, HudModalManager.MODAL_H,
-                0.07f, 0.09f, 0.14f, 0.96f,
-                0.92f, 0.76f, 0.30f, 0.98f);
-        drawRect(mx + 2f, my + 2f, HudModalManager.MODAL_W - 4f, 44f, 0.12f, 0.14f, 0.22f, 0.95f);
+                0.05f, 0.06f, 0.10f, 0.97f,
+                0.94f, 0.78f, 0.30f, 0.98f);
+        drawRect(mx + 2f, my + 2f, HudModalManager.MODAL_W - 4f, 44f, 0.12f, 0.10f, 0.06f, 0.96f);
 
         switch (active) {
             case CLASSES -> {
-                drawText(mx + 18f, my + 15f, 1.85f, "CLASSES EVOLUIVEIS   (ATUAL: " + hudState.playerClassLabel() + ")",
-                        0.98f, 0.90f, 0.54f, 1.0f);
-                drawClassRow(mx, my + 62f, "GUERREIRO", "+20% Dano de Combate  |  +30 HP Max", "Requisito: Livre", 0.95f, 0.48f, 0.42f);
-                drawClassRow(mx, my + 128f, "MINERADOR", "+2 Aco Sombrio extra por coleta  |  +10 HP Max", "Requisito: Livre", 0.56f, 0.78f, 1.0f);
-                drawClassRow(mx, my + 194f, "FERREIRO", "+15% Sucesso Refino  |  Libera Forja de Armas", "Requisito: Miner. Nv.2 ou 6 Aco", 0.42f, 0.96f, 0.78f);
-                drawClassRow(mx, my + 260f, "FERREIRO LENDARIO (SECRETA)", "+25% Dano | +50 HP | +20% Refino | 2.5x Lendaria", "Requisito: Arma +5 ou Skill Mitica", 1.0f, 0.80f, 0.22f);
+                drawText(mx + 18f, my + 15f, 1.75f, "AVATARES & CLASSES   (ATUAL: " + hudState.playerClassLabel() + ")",
+                        1.0f, 0.88f, 0.46f, 1.0f);
+                drawClassRow(mx, my + 58f, "GUERREIRO  [CAVALEIRO DE ACO]", "+20% Dano Fisico  |  +30 HP Max  |  Espada & Escudo", "Livre (Nv.1)", 0.96f, 0.48f, 0.42f);
+                drawClassRow(mx, my + 128f, "ARCANISTA  [MAGO DE BATALHA]", "+28% Dano Total  |  +15 HP Max  |  Cajado & Grimorio", "Combate Nv.2 ou 1 Skill", 0.76f, 0.54f, 1.0f);
+                drawClassRow(mx, my + 198f, "MINERADOR  [EXPLORADOR SOMBRIO]", "+2 Aco Sombrio extra/coleta  |  +10 HP  |  Laminas Duplas", "Livre (Nv.1)", 0.52f, 0.82f, 1.0f);
+                drawClassRow(mx, my + 268f, "FERREIRO  [MESTRE DA BIGORNA]", "+15% Refino  |  Forja Armas NFT/UUID  |  Machado 2M", "Miner. Nv.2 ou 6 Aco", 0.42f, 0.96f, 0.76f);
+                drawClassRow(mx, my + 338f, "FERREIRO LENDARIO  [OVERGEARED]", "+25% Dano | +50 HP | +20% Refino | Armadura Dourada", "Arma +5 ou Skill Mitica", 1.0f, 0.82f, 0.22f);
             }
             case FORGE -> {
                 Packet.PlayerProgression prog = worldState.progression();
                 int ore = prog != null ? prog.oreBalance() : 0;
                 int effLv = prog != null ? Math.max(prog.combatLevel(), prog.miningLevel()) : 1;
-                drawText(mx + 18f, my + 15f, 1.85f, "FORJA & MOCHILA   (ACO SOMBRIO: " + ore + ")",
-                        0.98f, 0.90f, 0.54f, 1.0f);
+                drawText(mx + 18f, my + 15f, 1.80f, "FORJA & MOCHILA   (ACO SOMBRIO: " + ore + ")",
+                        1.0f, 0.88f, 0.46f, 1.0f);
 
-                drawPanel(mx + 22f, my + 60f, HudModalManager.MODAL_W - 44f, 102f,
-                        0.09f, 0.11f, 0.17f, 0.94f, 0.42f, 0.48f, 0.62f, 0.85f);
-                drawText(mx + 34f, my + 74f, 1.55f, "EQUIPADA: " + modalManager.equippedWeaponText(), 0.98f, 0.88f, 0.46f, 1.0f);
-                drawText(mx + 34f, my + 104f, 1.55f, "MOCHILA : " + modalManager.stashedWeaponText(), 0.68f, 0.94f, 1.0f, 1.0f);
-                drawText(mx + 34f, my + 134f, 1.35f, "CLASSE: " + hudState.playerClassLabel() + "  (Ferreiros podem forjar armas com UUID unico)",
+                drawPanel(mx + 22f, my + 62f, HudModalManager.MODAL_W - 44f, 108f,
+                        0.08f, 0.09f, 0.14f, 0.94f, 0.58f, 0.50f, 0.28f, 0.85f);
+                drawText(mx + 34f, my + 76f, 1.55f, "EQUIPADA: " + modalManager.equippedWeaponText(), 0.98f, 0.88f, 0.46f, 1.0f);
+                drawText(mx + 34f, my + 106f, 1.55f, "MOCHILA : " + modalManager.stashedWeaponText(), 0.68f, 0.94f, 1.0f, 1.0f);
+                drawText(mx + 34f, my + 138f, 1.32f, "AVATAR: " + hudState.playerClassLabel() + "  (Ferreiros forjam armas com UUID global)",
                         0.76f, 0.82f, 0.90f, 0.95f);
 
-                // Secao de Venda no Mercado com indicador de nivel minimo
                 boolean canSell = effLv >= modalManager.minMarketSellLevel();
                 String sellHeader = canSell
                         ? "ANUNCIAR ARMA DA MOCHILA NO MERCADO GLOBAL (LIBERADO NV." + effLv + ")"
                         : "VENDA NO MERCADO BLOQUEADA: EXIGE NV." + modalManager.minMarketSellLevel() + " (COMBATE OU MINERACAO)";
-                drawText(mx + 22f, my + 246f, 1.35f, sellHeader,
+                drawText(mx + 22f, my + 258f, 1.35f, sellHeader,
                         canSell ? 0.46f : 0.98f, canSell ? 0.96f : 0.46f, canSell ? 0.58f : 0.42f, 1.0f);
 
-                drawPanel(mx + 74f, my + 278f, 108f, 38f, 0.08f, 0.10f, 0.15f, 0.95f, 0.52f, 0.58f, 0.72f, 0.90f);
-                drawText(mx + 92f, my + 290f, 1.65f, modalManager.sellPriceOre() + " ACO", 1.0f, 0.92f, 0.42f, 1.0f);
+                drawPanel(mx + 74f, my + 292f, 108f, 38f, 0.08f, 0.09f, 0.13f, 0.95f, 0.68f, 0.56f, 0.26f, 0.90f);
+                drawText(mx + 92f, my + 304f, 1.65f, modalManager.sellPriceOre() + " ACO", 1.0f, 0.92f, 0.42f, 1.0f);
 
-                drawText(mx + 22f, my + 336f, 1.30f, "Dica: World Boss tambem dropa armas negociaveis para qualquer classe vender!",
-                        0.72f, 0.78f, 0.88f, 0.90f);
+                drawText(mx + 22f, my + 356f, 1.28f, "Dica: O Bau do Rei Goblin tambem dropa armas negociaveis para qualquer classe!",
+                        0.78f, 0.82f, 0.90f, 0.92f);
             }
             case MARKET -> {
                 Packet.PlayerProgression prog = worldState.progression();
                 int ore = prog != null ? prog.oreBalance() : 0;
-                drawText(mx + 18f, my + 15f, 1.85f, "MERCADO GLOBAL   (SEU ACO: " + ore + ")",
-                        0.98f, 0.90f, 0.54f, 1.0f);
-                drawText(mx + 22f, my + 52f, 1.30f, "Jogadores Nv." + modalManager.minMarketSellLevel()
-                                + "+ podem vender armas da mochila em [I] FORJA.",
-                        0.76f, 0.84f, 0.94f, 0.95f);
+                drawText(mx + 18f, my + 15f, 1.80f, "MERCADO GLOBAL DE ACO SOMBRIO   (SALDO: " + ore + ")",
+                        1.0f, 0.88f, 0.46f, 1.0f);
+                drawText(mx + 22f, my + 54f, 1.30f, "Jogadores Nv." + modalManager.minMarketSellLevel()
+                                + "+ podem anunciar armas da mochila em [I] FORJA.",
+                        0.78f, 0.84f, 0.94f, 0.95f);
 
                 List<HudModalManager.MarketItem> items = modalManager.marketItems();
                 if (items.isEmpty()) {
-                    drawPanel(mx + 22f, my + 90f, HudModalManager.MODAL_W - 44f, 110f,
-                            0.09f, 0.11f, 0.16f, 0.90f, 0.36f, 0.42f, 0.54f, 0.80f);
-                    drawText(mx + 44f, my + 126f, 1.55f, "Nenhum item listado no momento.", 0.88f, 0.90f, 0.95f, 0.95f);
-                    drawText(mx + 44f, my + 154f, 1.35f, "Ferreiros ou cacadores de World Boss Nv." + modalManager.minMarketSellLevel()
-                            + "+ podem anunciar em [I]!", 0.68f, 0.78f, 0.90f, 0.90f);
+                    drawPanel(mx + 22f, my + 96f, HudModalManager.MODAL_W - 44f, 118f,
+                            0.08f, 0.09f, 0.14f, 0.92f, 0.52f, 0.44f, 0.24f, 0.80f);
+                    drawText(mx + 44f, my + 132f, 1.55f, "Nenhum item listado no momento.", 0.92f, 0.92f, 0.95f, 0.95f);
+                    drawText(mx + 44f, my + 162f, 1.35f, "Ferreiros ou cacadores do Rei Goblin Nv." + modalManager.minMarketSellLevel()
+                            + "+ podem vender em [I]!", 0.78f, 0.84f, 0.92f, 0.90f);
                 } else {
                     int maxRows = Math.min(5, items.size());
-                    float rowY = my + 74f;
-                    float rowH = 54f;
+                    float rowY = my + 82f;
+                    float rowH = 58f;
                     for (int i = 0; i < maxRows; i++) {
                         HudModalManager.MarketItem item = items.get(i);
                         float ry = rowY + (i * rowH);
-                        drawPanel(mx + 22f, ry, HudModalManager.MODAL_W - 44f, 48f,
-                                0.10f, 0.12f, 0.18f, 0.94f, 0.48f, 0.54f, 0.68f, 0.85f);
+                        drawPanel(mx + 22f, ry, HudModalManager.MODAL_W - 44f, 50f,
+                                0.09f, 0.10f, 0.15f, 0.94f, 0.68f, 0.56f, 0.26f, 0.88f);
                         String title = "#" + item.id() + " [" + item.rarity() + "] " + item.name() + " (+" + item.bonusAtk() + " ATK)";
-                        drawText(mx + 32f, ry + 8f, 1.45f, HudState.sanitizeAscii(title), 1.0f, 0.92f, 0.54f, 1.0f);
+                        drawText(mx + 32f, ry + 8f, 1.45f, HudState.sanitizeAscii(title), 1.0f, 0.90f, 0.46f, 1.0f);
                         String sub = "Preco: " + item.priceOre() + " Aco   |   Vendedor: " + item.sellerName();
-                        drawText(mx + 32f, ry + 28f, 1.30f, HudState.sanitizeAscii(sub), 0.74f, 0.86f, 1.0f, 0.95f);
+                        drawText(mx + 32f, ry + 29f, 1.28f, HudState.sanitizeAscii(sub), 0.76f, 0.86f, 1.0f, 0.95f);
                     }
                 }
             }
@@ -645,8 +787,8 @@ public final class HudRenderer implements AutoCloseable {
             }
         }
 
-        // Desenha todos os botoes clicaveis do modal (indice 3 em diante)
-        for (int i = 3; i < buttons.size(); i++) {
+        // Desenha todos os botoes internos do modal
+        for (int i = quickCount; i < buttons.size(); i++) {
             HudModalManager.UiButton b = buttons.get(i);
             boolean hover = b.contains(mouseX, mouseY);
             drawUiButton(b, hover, false);
@@ -654,20 +796,20 @@ public final class HudRenderer implements AutoCloseable {
     }
 
     private void drawClassRow(float mx, float ry, String title, String bonus, String req, float r, float g, float b) {
-        drawPanel(mx + 22f, ry, HudModalManager.MODAL_W - 44f, 58f,
-                0.10f, 0.12f, 0.18f, 0.94f, r * 0.75f, g * 0.75f, b * 0.75f, 0.90f);
-        drawText(mx + 34f, ry + 7f, 1.50f, title, r, g, b, 1.0f);
-        drawText(mx + 34f, ry + 26f, 1.25f, bonus, 0.90f, 0.94f, 0.98f, 0.95f);
-        drawText(mx + 34f, ry + 42f, 1.20f, req, 0.70f, 0.76f, 0.84f, 0.90f);
+        drawPanel(mx + 22f, ry, HudModalManager.MODAL_W - 44f, 62f,
+                0.08f, 0.09f, 0.14f, 0.94f, r * 0.78f, g * 0.78f, b * 0.78f, 0.90f);
+        drawText(mx + 34f, ry + 7f, 1.42f, title, r, g, b, 1.0f);
+        drawText(mx + 34f, ry + 26f, 1.22f, bonus, 0.92f, 0.95f, 0.98f, 0.95f);
+        drawText(mx + 34f, ry + 44f, 1.18f, "Requisito: " + req, 0.76f, 0.80f, 0.88f, 0.90f);
     }
 
     private void drawUiButton(HudModalManager.UiButton b, boolean hover, boolean active) {
-        float bgR = active ? 0.20f : (hover ? 0.18f : 0.10f);
-        float bgG = active ? 0.28f : (hover ? 0.24f : 0.13f);
-        float bgB = active ? 0.18f : (hover ? 0.34f : 0.20f);
-        float bdR = active ? 0.98f : (hover ? 0.98f : 0.56f);
-        float bdG = active ? 0.82f : (hover ? 0.84f : 0.64f);
-        float bdB = active ? 0.26f : (hover ? 0.34f : 0.78f);
+        float bgR = active ? 0.22f : (hover ? 0.19f : 0.08f);
+        float bgG = active ? 0.24f : (hover ? 0.17f : 0.09f);
+        float bgB = active ? 0.10f : (hover ? 0.10f : 0.14f);
+        float bdR = active ? 1.00f : (hover ? 0.98f : 0.76f);
+        float bdG = active ? 0.84f : (hover ? 0.82f : 0.62f);
+        float bdB = active ? 0.26f : (hover ? 0.32f : 0.28f);
 
         if ("CLOSE".equals(b.actionId())) {
             bgR = hover ? 0.62f : 0.38f;

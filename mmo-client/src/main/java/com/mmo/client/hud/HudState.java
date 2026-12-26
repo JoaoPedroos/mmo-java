@@ -184,6 +184,16 @@ public final class HudState {
             }
             return;
         }
+        String currentMarker = "[CLASSE] Atual: ";
+        int curIdx = message.indexOf(currentMarker);
+        if (curIdx >= 0) {
+            int start = curIdx + currentMarker.length();
+            int end = message.indexOf(" |", start);
+            if (end > start) {
+                this.playerClassLabel = sanitizeAscii(message.substring(start, end)).toUpperCase(java.util.Locale.ROOT);
+            }
+            return;
+        }
         String saveMarker = "[SAVE] ";
         if (message.startsWith(saveMarker)) {
             int nvIdx = message.indexOf(" Nv.");
@@ -191,6 +201,84 @@ public final class HudState {
                 this.playerClassLabel = sanitizeAscii(message.substring(saveMarker.length(), nvIdx)).toUpperCase(java.util.Locale.ROOT);
             }
         }
+    }
+
+    /**
+     * Calcula o Poder de Combate (CP / PODER) estilo AVATARA / MIR4 com base na progressao real do heroi.
+     */
+    public static int computeCombatPower(
+            com.mmo.shared.protocol.Packet.PlayerProgression prog,
+            String classLabel,
+            int maxHp
+    ) {
+        int combatLv = prog != null ? prog.combatLevel() : 1;
+        int miningLv = prog != null ? prog.miningLevel() : 1;
+        int refineLv = prog != null ? prog.weaponRefineLevel() : 0;
+        int atk = prog != null ? prog.totalAttackDamage() : 25;
+        int skills = prog != null ? prog.unlockedSkillIds().size() : 1;
+        int hp = Math.max(200, maxHp);
+
+        String cls = classLabel != null ? classLabel : "APRENDIZ";
+        int classBonus = 0;
+        if (cls.contains("LENDARIO")) {
+            classBonus = 650;
+        } else if (cls.contains("ARCANISTA") || cls.contains("GUERREIRO") || cls.contains("FERREIRO")) {
+            classBonus = 220;
+        } else if (cls.contains("MINERADOR")) {
+            classBonus = 160;
+        }
+
+        return (combatLv * 90) + (miningLv * 45) + (refineLv * 140) + (atk * 14) + (skills * 165) + (hp / 2) + classBonus;
+    }
+
+    /**
+     * Retorna o objetivo atual da Jornada (Quest Tracker estilo AVATARA) guiando o jogador passo a passo.
+     */
+    public static String[] computeActiveQuestLines(
+            com.mmo.shared.protocol.Packet.PlayerProgression prog,
+            String classLabel
+    ) {
+        String cls = classLabel != null ? classLabel : "APRENDIZ";
+        int combatLv = prog != null ? prog.combatLevel() : 1;
+        int miningLv = prog != null ? prog.miningLevel() : 1;
+        int ore = prog != null ? prog.oreBalance() : 0;
+        int refine = prog != null ? prog.weaponRefineLevel() : 0;
+        int skills = prog != null ? prog.unlockedSkillIds().size() : 1;
+
+        if ("APRENDIZ".equals(cls)) {
+            return new String[]{
+                    "1. DESPERTAR DE AVATAR",
+                    "Abra [C] AVATAR e escolha sua 1a Classe!"
+            };
+        }
+        if (ore < 3 && miningLv < 2) {
+            return new String[]{
+                    "2. CORRIDA DO ACO SOMBRIO",
+                    "Va a Mina (Oeste) e minere Aco Sombrio [E]"
+            };
+        }
+        if (refine < 1) {
+            return new String[]{
+                    "3. TEMPERA NA FORJA",
+                    "Refine sua arma +1 no Mestre Ferreiro [E]"
+            };
+        }
+        if (combatLv < 2) {
+            return new String[]{
+                    "4. CACA AOS GOBLINS",
+                    "Derrote Goblins a Leste para Nv.2 (libera Mercado)"
+            };
+        }
+        if (skills <= 1) {
+            return new String[]{
+                    "5. O REI GOBLIN (WORLD BOSS)",
+                    "Derrote o Rei Goblin (24,-22) e abra o Bau [E]!"
+            };
+        }
+        return new String[]{
+                "6. LENDA OVERGEARED",
+                "Forje/negocie em [I]/[M] rumo a Arma +5!"
+        };
     }
 
     public void triggerHealCooldown() {

@@ -82,7 +82,7 @@ class GlbModelLoaderTest {
         var parts = GlbModelLoader.loadSceneFromResource("/assets/maps/medieval_map.glb");
 
         assertNotNull(parts);
-        assertTrue(parts.size() >= 15, "Mapa medieval deve conter multiplas malhas/materiais (encontrado: " + parts.size() + ")");
+        assertTrue(parts.size() >= 3, "Mapa medieval esculpido deve conter os atlas de terreno, vila e ruinas (encontrado: " + parts.size() + ")");
 
         int totalTris = 0;
         float minX = Float.POSITIVE_INFINITY;
@@ -117,8 +117,8 @@ class GlbModelLoaderTest {
             }
 
             byte[] img = part.baseColorImageBytes();
-            assertNotNull(img, "Cada material do mapa medieval deve conter textura embutida");
-            assertTrue(img.length > 500);
+            assertNotNull(img, "Cada atlas do mapa medieval deve conter textura embutida");
+            assertTrue(img.length > 1_000);
 
             var encoded = org.lwjgl.system.MemoryUtil.memAlloc(img.length);
             java.nio.ByteBuffer pixels = null;
@@ -128,8 +128,8 @@ class GlbModelLoaderTest {
                 var h = stack.mallocInt(1);
                 var ch = stack.mallocInt(1);
                 pixels = org.lwjgl.stb.STBImage.stbi_load_from_memory(encoded, w, h, ch, 4);
-                assertNotNull(pixels, "STBImage deve decodificar todas as texturas do mapa medieval");
-                assertTrue(w.get(0) >= 256 && h.get(0) >= 256);
+                assertNotNull(pixels, "STBImage deve decodificar todos os atlas do mapa medieval");
+                assertTrue(w.get(0) >= 512 && h.get(0) >= 512);
             } finally {
                 if (pixels != null) {
                     org.lwjgl.stb.STBImage.stbi_image_free(pixels);
@@ -138,9 +138,64 @@ class GlbModelLoaderTest {
             }
         }
 
-        assertTrue(totalTris >= 8_000 && totalTris <= 40_000, "Triangulos do mapa devem estar otimizados: " + totalTris);
+        assertTrue(totalTris >= 25_000 && totalTris <= 220_000, "Triangulos do mapa esculpido devem estar em faixa saudavel: " + totalTris);
         assertTrue(minX <= -40.0f && maxX >= 40.0f, "Mapa deve cobrir toda a extensao X do mundo");
         assertTrue(minZ <= -40.0f && maxZ >= 40.0f, "Mapa deve cobrir toda a extensao Z do mundo");
+    }
+
+    @Test
+    void shouldLoadAllSculptedAvataraCharacterAndChestGlbsGroundedWithTextures() throws IOException {
+        String[] heroAssets = {
+                "/assets/characters/hero_adventurer.glb",
+                "/assets/characters/hero_knight.glb",
+                "/assets/characters/hero_arcanist.glb",
+                "/assets/characters/hero_blacksmith.glb",
+                "/assets/characters/hero_legendary.glb"
+        };
+
+        for (String path : heroAssets) {
+            GlbModelData hero = GlbModelLoader.loadFromResource(path);
+            assertTrue(hero.triangleCount() >= 2_500 && hero.triangleCount() <= 15_000,
+                    "Avatar " + path + " deve ter malha esculpida otimizada");
+            assertGroundedAndDecodable(hero, 1.70f, 1.92f, path);
+        }
+
+        GlbModelData chest = GlbModelLoader.loadFromResource("/assets/props/boss_chest_gold.glb");
+        assertTrue(chest.triangleCount() >= 500 && chest.triangleCount() <= 5_000);
+        assertGroundedAndDecodable(chest, 0.88f, 1.05f, "/assets/props/boss_chest_gold.glb");
+    }
+
+    private static void assertGroundedAndDecodable(GlbModelData model, float minExpectedH, float maxExpectedH, String label) {
+        float[] pos = model.positions();
+        float minY = Float.POSITIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < model.vertexCount(); i++) {
+            float y = pos[i * 3 + 1];
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+        assertEquals(0.0f, minY, 0.02f, label + " deve estar apoiado em Y=0");
+        assertTrue(maxY >= minExpectedH && maxY <= maxExpectedH, label + " altura inesperada: " + maxY);
+
+        byte[] img = model.baseColorImageBytes();
+        assertNotNull(img, label + " deve possuir textura embutida");
+        var encoded = org.lwjgl.system.MemoryUtil.memAlloc(img.length);
+        java.nio.ByteBuffer pixels = null;
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            encoded.put(img).flip();
+            var w = stack.mallocInt(1);
+            var h = stack.mallocInt(1);
+            var ch = stack.mallocInt(1);
+            pixels = org.lwjgl.stb.STBImage.stbi_load_from_memory(encoded, w, h, ch, 4);
+            assertNotNull(pixels, "STBImage deve decodificar textura de " + label);
+            assertEquals(512, w.get(0));
+            assertEquals(512, h.get(0));
+        } finally {
+            if (pixels != null) {
+                org.lwjgl.stb.STBImage.stbi_image_free(pixels);
+            }
+            org.lwjgl.system.MemoryUtil.memFree(encoded);
+        }
     }
 
     @Test

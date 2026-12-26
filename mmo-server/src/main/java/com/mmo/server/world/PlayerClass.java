@@ -9,6 +9,7 @@ import java.util.Locale;
 public enum PlayerClass {
     APRENDIZ("Aprendiz", 0.0f, 0, 0, 0.0f),
     GUERREIRO("Guerreiro", 0.20f, 30, 0, 0.0f),
+    ARCANISTA("Arcanista", 0.28f, 15, 0, 0.0f),
     MINERADOR("Minerador", 0.0f, 10, 2, 0.0f),
     FERREIRO("Ferreiro", 0.05f, 10, 1, 0.15f),
     FERREIRO_LENDARIO("Ferreiro Lendario", 0.25f, 50, 2, 0.20f);
@@ -67,6 +68,7 @@ public enum PlayerClass {
         return switch (norm) {
             case "aprendiz" -> APRENDIZ;
             case "guerreiro", "warrior" -> GUERREIRO;
+            case "arcanista", "mago", "mage" -> ARCANISTA;
             case "minerador", "miner" -> MINERADOR;
             case "ferreiro", "blacksmith", "smith" -> FERREIRO;
             case "lendario", "ferreiro_lendario", "overgeared" -> FERREIRO_LENDARIO;

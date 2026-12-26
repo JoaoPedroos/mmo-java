@@ -48,8 +48,9 @@ public final class HudModalManager {
             "\\[MERCADO]\\s+#(\\d+)\\s+\\[([^\\]]+)]\\s+(.+?)\\s+\\(\\+(\\d+)\\s+ATK\\)\\s*\\|\\s*(\\d+)\\s+Aco\\s*\\|\\s*Vend:\\s*(.+)"
     );
 
-    public static final float MODAL_W = 580f;
-    public static final float MODAL_H = 380f;
+    public static final float MODAL_W = 590f;
+    public static final float MODAL_H = 428f;
+    public static final int QUICK_BUTTON_COUNT = 5;
 
     private ModalType activeModal = ModalType.NONE;
     private final List<MarketItem> marketItems = new ArrayList<>();
@@ -193,15 +194,16 @@ public final class HudModalManager {
     public List<UiButton> buildButtons(int screenWidth, int screenHeight) {
         frameButtons.clear();
 
-        // 3 botoes rapidos clicaveis logo abaixo do card de status (canto superior esquerdo)
+        // 5 botoes rapidos estilo AVATARA abaixo do card de status (canto superior esquerdo)
         float qx = 18f;
-        float qy = 174f;
-        float qw = 111f;
+        float qy = 184f;
         float qh = 28f;
-        float qGap = 7f;
-        frameButtons.add(new UiButton(qx, qy, qw, qh, "[C] CLASSES", "OPEN:CLASSES"));
-        frameButtons.add(new UiButton(qx + qw + qGap, qy, qw, qh, "[I] FORJA", "OPEN:FORGE"));
-        frameButtons.add(new UiButton(qx + (qw + qGap) * 2f, qy, qw, qh, "[M] MERCADO", "OPEN:MARKET"));
+        float qGap = 5f;
+        frameButtons.add(new UiButton(qx, qy, 96f, qh, "[C] AVATAR", "OPEN:CLASSES"));
+        frameButtons.add(new UiButton(qx + 101f, qy, 88f, qh, "[I] FORJA", "OPEN:FORGE"));
+        frameButtons.add(new UiButton(qx + 194f, qy, 102f, qh, "[M] MERCADO", "OPEN:MARKET"));
+        frameButtons.add(new UiButton(qx, qy + qh + qGap, 145f, 26f, "[B] AUTO-COMBATE", "LOCAL:AUTO"));
+        frameButtons.add(new UiButton(qx + 151f, qy + qh + qGap, 145f, 26f, "[V] CAMERA 3D", "LOCAL:CAM"));
 
         if (activeModal == ModalType.NONE) {
             return frameButtons;
@@ -215,29 +217,30 @@ public final class HudModalManager {
 
         switch (activeModal) {
             case CLASSES -> {
-                float rowY = my + 62f;
-                float rowH = 66f;
+                float rowY = my + 58f;
+                float rowH = 70f;
                 float btnW = 132f;
                 float btnX = mx + MODAL_W - btnW - 22f;
-                frameButtons.add(new UiButton(btnX, rowY + 14f, btnW, 36f, "ESCOLHER", "CMD:/classe guerreiro"));
-                frameButtons.add(new UiButton(btnX, rowY + rowH + 14f, btnW, 36f, "ESCOLHER", "CMD:/classe minerador"));
-                frameButtons.add(new UiButton(btnX, rowY + rowH * 2 + 14f, btnW, 36f, "ESCOLHER", "CMD:/classe ferreiro"));
-                frameButtons.add(new UiButton(btnX, rowY + rowH * 3 + 14f, btnW, 36f, "DESBLOQUEAR", "CMD:/classe lendario"));
+                frameButtons.add(new UiButton(btnX, rowY + 12f, btnW, 34f, "DESPERTAR", "CMD:/classe guerreiro"));
+                frameButtons.add(new UiButton(btnX, rowY + rowH + 12f, btnW, 34f, "DESPERTAR", "CMD:/classe arcanista"));
+                frameButtons.add(new UiButton(btnX, rowY + rowH * 2 + 12f, btnW, 34f, "DESPERTAR", "CMD:/classe minerador"));
+                frameButtons.add(new UiButton(btnX, rowY + rowH * 3 + 12f, btnW, 34f, "DESPERTAR", "CMD:/classe ferreiro"));
+                frameButtons.add(new UiButton(btnX, rowY + rowH * 4 + 12f, btnW, 34f, "ASCENDER", "CMD:/classe lendario"));
             }
             case FORGE -> {
-                frameButtons.add(new UiButton(mx + 22f, my + 178f, 255f, 44f, "FORJAR ARMA (8 ACO)", "CMD:/forjar"));
-                frameButtons.add(new UiButton(mx + 298f, my + 178f, 260f, 44f, "EQUIPAR DA MOCHILA", "CMD:/equipar"));
+                frameButtons.add(new UiButton(mx + 22f, my + 188f, 260f, 44f, "FORJAR ARMA (8 ACO)", "CMD:/forjar"));
+                frameButtons.add(new UiButton(mx + 304f, my + 188f, 264f, 44f, "EQUIPAR DA MOCHILA", "CMD:/equipar"));
 
-                frameButtons.add(new UiButton(mx + 22f, my + 278f, 46f, 38f, "-5", "PRICE:-5"));
-                frameButtons.add(new UiButton(mx + 188f, my + 278f, 46f, 38f, "+5", "PRICE:+5"));
-                frameButtons.add(new UiButton(mx + 248f, my + 278f, 310f, 38f,
+                frameButtons.add(new UiButton(mx + 22f, my + 292f, 46f, 38f, "-5", "PRICE:-5"));
+                frameButtons.add(new UiButton(mx + 188f, my + 292f, 46f, 38f, "+5", "PRICE:+5"));
+                frameButtons.add(new UiButton(mx + 248f, my + 292f, 320f, 38f,
                         "VENDER POR " + sellPriceOre + " ACO", "SELL"));
             }
             case MARKET -> {
                 frameButtons.add(new UiButton(mx + MODAL_W - 170f, my + 10f, 122f, 26f, "ATUALIZAR", "CMD:/mercado"));
                 int maxRows = Math.min(5, marketItems.size());
-                float rowY = my + 74f;
-                float rowH = 54f;
+                float rowY = my + 82f;
+                float rowH = 58f;
                 for (int i = 0; i < maxRows; i++) {
                     MarketItem item = marketItems.get(i);
                     frameButtons.add(new UiButton(
@@ -257,8 +260,25 @@ public final class HudModalManager {
     }
 
     /**
+     * Indica se o cursor esta sobre algum botao da HUD ou dentro da janela modal ativa,
+     * evitando disparar Click-to-Move no mundo 3D por tras da interface.
+     */
+    public boolean isPointOverUi(float mouseX, float mouseY, int screenWidth, int screenHeight) {
+        if (activeModal != ModalType.NONE) {
+            return true;
+        }
+        List<UiButton> buttons = buildButtons(screenWidth, screenHeight);
+        for (int i = 0; i < buttons.size(); i++) {
+            if (buttons.get(i).contains(mouseX, mouseY)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Processa um clique esquerdo nas coordenadas (mouseX, mouseY).
-     * Retorna o comando slash a ser enviado ao mmo-server, ou null se foi acao puramente local.
+     * Retorna o comando slash (ex: "/forjar") ou acao local ("LOCAL:AUTO", "LOCAL:CAM"), ou null.
      */
     public String handleClick(float mouseX, float mouseY, int screenWidth, int screenHeight) {
         List<UiButton> buttons = buildButtons(screenWidth, screenHeight);
@@ -291,6 +311,9 @@ public final class HudModalManager {
             }
             if ("SELL".equals(action)) {
                 return "/vender " + sellPriceOre;
+            }
+            if (action.startsWith("LOCAL:")) {
+                return action;
             }
             if (action.startsWith("CMD:")) {
                 return action.substring(4);
