@@ -1,79 +1,83 @@
 extends Node3D
 
-## Cena principal do Cliente Godot 4 (mmo-client-godot).
-## Conecta no mmo-server autoritativo em Java 21 + Netty usando o mesmo protocolo binario.
+## Controlador principal do cliente MMORPG Godot 4 (estilo Avatara / MIR4 / Lineage 2).
+## Conecta no mmo-server Java autoritativo via MmoNetClient, renderiza o mundo medieval 3D,
+## entidades animadas, skills livres [1..6], camera 3 modos, minimapa ao vivo e HUD clean.
 
 var net: MmoNetClient
-var world_builder: WorldBuilder
+var world: WorldBuilder
 var camera_rig: MmoCameraRig
 var hud: MmoHud
 
-var _entities: Dictionary = {} # entity_id -> EntityVisual
+var _entities: Dictionary = {} # entity_id (String) -> EntityVisual
 var _local_player_id: String = ""
-var _local_player_name: String = "Heroi"
-var _offline_mode: bool = false
-var _last_prog: Dictionary = {}
-
+var _local_player_name: String = "Paladino"
 var _selected_target_id: String = ""
-var _click_move_dest: Variant = null
-var _click_marker: MeshInstance3D
+var _offline_mode: bool = false
+
 var _auto_combat: bool = false
+var _click_move_dest: Variant = null # Vector3 ou null
+var _click_marker: MeshInstance3D
 
 var _move_timer: float = 0.0
 var _attack_timer: float = 0.0
 var _interact_timer: float = 0.0
 
+var _last_prog: Dictionary = {
+	"darksteel": 0, "combat_level": 1, "mining_level": 1, "smith_level": 1,
+	"weapon_refine": 0, "attack_power": 24, "potions": 3, "skills": [0, 1, 2, 3, 4, 5]
+}
+
 
 func _ready() -> void:
-	world_builder = WorldBuilder.new()
-	world_builder.name = "World"
-	add_child(world_builder)
-	world_builder.build_world()
+	world = WorldBuilder.new()
+	world.name = "WorldBuilder"
+	add_child(world)
 
 	camera_rig = MmoCameraRig.new()
 	camera_rig.name = "CameraRig"
 	add_child(camera_rig)
 
-	_build_click_marker()
-
 	net = MmoNetClient.new()
 	net.name = "MmoNetClient"
 	add_child(net)
-	_wire_network_signals()
 
 	hud = MmoHud.new()
 	hud.name = "MmoHud"
 	add_child(hud)
+
+	_build_click_marker()
+	_wire_network_signals()
 	_wire_hud_signals()
 
 
 func _build_click_marker() -> void:
+	_click_marker = MeshInstance3D.new()
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.36
-	torus.outer_radius = 0.48
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.98, 0.86, 0.32)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.84, 0.25)
-	mat.emission_energy_multiplier = 2.4
-	_click_marker = MeshInstance3D.new()
+	torus.outer_radius = 0.46
 	_click_marker.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.98, 0.86, 0.34)
+	mat.emission_enabled = true
+	mat.emission = Color(0.98, 0.84, 0.28)
+	mat.emission_energy_multiplier = 2.6
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_click_marker.material_override = mat
 	_click_marker.visible = false
 	add_child(_click_marker)
 
 
 func _wire_network_signals() -> void:
-	net.disconnected_from_server.connect(func(reason: String):
-		hud.set_login_status(reason)
+	net.connection_failed.connect(func(reason: String):
+		hud.show_login_status(reason)
 		hud.push_chat_or_system("Sistema", reason)
 	)
-	net.login_success.connect(func(player_id: String, spawn_pos: Vector3, spawn_yaw: float, _tick: int):
+	net.login_succeeded.connect(func(player_id: String, spawn_pos: Vector3, yaw: float):
 		_local_player_id = player_id
 		_offline_mode = false
-		hud.hide_login()
-		_spawn_or_update_entity(player_id, MmoNetClient.TYPE_PLAYER, _local_player_name, spawn_pos, spawn_yaw)
+		hud.hide_login_overlay()
+		_spawn_or_update_entity(player_id, MmoNetClient.TYPE_PLAYER, _local_player_name, spawn_pos, yaw)
 		hud.push_chat_or_system("Sistema", "Conectado ao servidor autoritativo! Bem-vindo, %s." % _local_player_name)
 	)
 	net.entity_spawned.connect(func(eid: String, etype: int, ename: String, pos: Vector3, yaw: float, _state: int):
@@ -98,7 +102,7 @@ func _wire_network_signals() -> void:
 			ent.update_vitals(cur_hp, max_hp)
 			if eid == _local_player_id and prev > 0 and cur_hp > prev:
 				var gained := cur_hp - prev
-				ent.spawn_floating_damage("+%d HP" % gained, Color(0.32, 0.98, 0.48))
+				ent.spawn_floating_damage("+%d" % gained, Color(0.32, 0.98, 0.48), false)
 				if gained >= 25:
 					ent.spawn_vfx_burst(Color(0.28, 0.98, 0.52), 1.3)
 	)
@@ -110,9 +114,9 @@ func _wire_network_signals() -> void:
 		if _entities.has(tgt_id):
 			var tgt: EntityVisual = _entities[tgt_id]
 			var is_skill := skill_id > 0
-			var col := Color(1.0, 0.28, 0.26) if tgt.is_local_player else (Color(1.0, 0.86, 0.24) if is_skill else Color.WHITE)
+			var col := Color(1.0, 0.28, 0.26) if tgt.is_local_player else (Color(1.0, 0.86, 0.22) if is_skill else Color.WHITE)
 			tgt.trigger_hit_recoil()
-			tgt.spawn_floating_damage("-%d%s" % [dmg, "!" if is_skill else ""], col)
+			tgt.spawn_floating_damage(("CRIT %d" % dmg) if is_skill else ("-%d" % dmg), col, is_skill)
 			tgt.spawn_vfx_burst(Color(0.70, 0.44, 1.0) if is_skill else Color(1.0, 0.82, 0.30), 1.25 if is_skill else 0.85)
 		var atk_name: String = str(_entities[atk_id].display_name) if _entities.has(atk_id) else "Entidade"
 		var tgt_name: String = str(_entities[tgt_id].display_name) if _entities.has(tgt_id) else "Alvo"
@@ -144,7 +148,7 @@ func _wire_hud_signals() -> void:
 		_spawn_or_update_entity("offline-goblin", MmoNetClient.TYPE_MONSTER, "Goblin", Vector3(10.0, 0.0, -10.0), -0.6)
 		_spawn_or_update_entity("offline-boss", MmoNetClient.TYPE_MONSTER, "Rei Goblin", Vector3(24.0, 0.0, -22.0), -2.35)
 		_spawn_or_update_entity("offline-ore", MmoNetClient.TYPE_RESOURCE_NODE, "Aco Sombrio", Vector3(-10.0, 0.0, -8.0), 0.0)
-		hud.push_chat_or_system("Sistema", "Preview Offline ativo! Inicie :mmo-server:run para jogar online.")
+		hud.push_chat_or_system("Sistema", "Preview Offline ativo! Teste todas as skills [1..6] e [Q] livremente.")
 	)
 	hud.slash_command_requested.connect(func(cmd: String):
 		if net.is_server_connected():
@@ -152,13 +156,16 @@ func _wire_hud_signals() -> void:
 		else:
 			hud.push_chat_or_system("Sistema", "Conecte ao servidor para usar comandos (%s)." % cmd)
 	)
-	hud.skill_slot_clicked.connect(func(slot_idx: int): _try_cast_skill_slot(slot_idx))
-	hud.heal_clicked.connect(func(): _try_use_heal())
-	hud.auto_combat_clicked.connect(func(): _toggle_auto_combat())
-	hud.camera_cycle_clicked.connect(func():
-		camera_rig.cycle_mode()
-		hud.update_auto_and_cam(_auto_combat, camera_rig.mode_label())
+	hud.chat_submitted.connect(func(text: String):
+		if net.is_server_connected():
+			net.send_chat_message(_local_player_name, text)
+		else:
+			hud.push_chat_or_system(_local_player_name, text)
 	)
+	hud.skill_clicked.connect(func(slot_idx: int): _try_cast_skill_slot(slot_idx))
+	hud.heal_clicked.connect(func(): _try_use_heal())
+	hud.auto_toggled.connect(func(): _toggle_auto_combat())
+	hud.camera_cycle_clicked.connect(func(): camera_rig.cycle_mode())
 
 
 func _clear_all_entities() -> void:
@@ -176,7 +183,7 @@ func _spawn_or_update_entity(eid: String, etype: int, ename: String, pos: Vector
 	var vis := EntityVisual.new()
 	vis.setup(eid, etype, ename, eid == _local_player_id, pos, yaw)
 	if eid == _local_player_id:
-		vis.camera_shake_requested.connect(cam_rig.shake)
+		vis.camera_shake_requested.connect(camera_rig.shake)
 	add_child(vis)
 	_entities[eid] = vis
 
@@ -195,16 +202,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var hit: Variant = camera_rig.raycast_ground(event.position)
 		if hit != null:
-			_handle_world_click(hit)
+			_handle_left_click_world(hit)
 		return
 
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ENTER, KEY_KP_ENTER:
-				hud.focus_chat()
+				hud.open_chat_input()
 			KEY_V:
 				camera_rig.cycle_mode()
-				hud.update_auto_and_cam(_auto_combat, camera_rig.mode_label())
 			KEY_B:
 				_toggle_auto_combat()
 			KEY_C:
@@ -217,7 +223,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_try_use_heal()
 			KEY_E:
 				_try_interact_nearest()
-			KEY_SPACE, KEY_1:
+			KEY_1, KEY_SPACE:
 				_try_cast_skill_slot(0)
 			KEY_2:
 				_try_cast_skill_slot(1)
@@ -229,35 +235,35 @@ func _unhandled_input(event: InputEvent) -> void:
 				_try_cast_skill_slot(4)
 			KEY_6:
 				_try_cast_skill_slot(5)
-			KEY_ESCAPE:
-				_select_target("")
-				_click_move_dest = null
 
 
-func _handle_world_click(ground_pos: Vector3) -> void:
+func _handle_left_click_world(ground_pos: Vector3) -> void:
 	var picked := _find_entity_near(ground_pos, 2.2)
 	if picked != null:
-		_select_target(picked.entity_id)
-		_click_move_dest = null
+		_set_selected_target(picked.entity_id)
+		_click_move_dest = picked.position
+		_click_marker.visible = false
 		return
+
+	_set_selected_target("")
+	_auto_combat = false
 	_click_move_dest = ground_pos
-	_click_marker.position = Vector3(ground_pos.x, 0.06, ground_pos.z)
+	_click_marker.position = Vector3(ground_pos.x, 0.08, ground_pos.z)
 	_click_marker.visible = true
 
 
-func _select_target(eid: String) -> void:
+func _set_selected_target(eid: String) -> void:
 	if _entities.has(_selected_target_id):
-		_entities[_selected_target_id].set_selected(false)
+		_entities[_selected_target_id].set_targeted(false)
 	_selected_target_id = eid
 	if _entities.has(_selected_target_id):
-		_entities[_selected_target_id].set_selected(true)
+		_entities[_selected_target_id].set_targeted(true)
 
 
 func _toggle_auto_combat() -> void:
 	_auto_combat = not _auto_combat
 	if _auto_combat:
 		_click_move_dest = null
-	hud.update_auto_and_cam(_auto_combat, camera_rig.mode_label())
 	hud.push_chat_or_system("Sistema", "[AUTO] Combate Automatico %s." % ("ATIVADO" if _auto_combat else "DESATIVADO"))
 
 
@@ -267,23 +273,29 @@ func _process(delta: float) -> void:
 		return
 
 	camera_rig.set_follow_target(local.position)
-	hud.update_coords(local.position)
-	hud.update_character_card(_local_player_name, net.is_server_connected(), local.current_hp, local.max_hp, _last_prog)
+	hud.update_hero_state(_local_player_name, local.current_hp, local.max_hp, _last_prog, camera_rig.mode_label(), _auto_combat)
+
+	var map_list: Array[Dictionary] = []
+	for e: EntityVisual in _entities.values():
+		if e.is_local_player:
+			continue
+		map_list.append({"pos": e.position, "type": e.entity_type, "boss": e.is_boss})
+	hud.update_minimap(local.position, local.target_yaw, map_list)
 
 	var sel: EntityVisual = _entities.get(_selected_target_id, null)
 	var nearest_mon := _find_nearest_by_type(local.position, MmoNetClient.TYPE_MONSTER, 16.0)
-	hud.update_target_frame(sel if (sel != null and sel.has_vitals) else nearest_mon)
+	hud.update_target(sel if (sel != null and sel.has_vitals) else nearest_mon)
 
 	var near_inter := _find_nearest_interactable(local.position, 3.6)
 	if near_inter != null:
 		if near_inter.is_boss_chest:
-			hud.update_interact_prompt("[E] ABRIR BAU DO WORLD BOSS!")
+			hud.set_interact_prompt("[E] ABRIR BAU DO WORLD BOSS!")
 		elif near_inter.entity_type == MmoNetClient.TYPE_NPC:
-			hud.update_interact_prompt("[E] REFINAR ARMA NO MESTRE FERREIRO")
+			hud.set_interact_prompt("[E] REFINAR ARMA NO MESTRE FERREIRO")
 		else:
-			hud.update_interact_prompt("[E] MINERAR ACO SOMBRIO")
+			hud.set_interact_prompt("[E] MINERAR ACO SOMBRIO")
 	else:
-		hud.update_interact_prompt("")
+		hud.set_interact_prompt("")
 
 	if _click_marker.visible:
 		_click_marker.rotation.y += delta * 2.5
@@ -304,7 +316,6 @@ func _process(delta: float) -> void:
 		_click_marker.visible = false
 		if _auto_combat:
 			_auto_combat = false
-			hud.update_auto_and_cam(false, camera_rig.mode_label())
 		if _offline_mode:
 			var np := local.position + move_dir * (7.0 * delta)
 			np.x = clampf(np.x, -39.5, 39.5)
@@ -358,7 +369,6 @@ func _try_cast_skill_slot(slot_idx: int) -> void:
 	if hud.is_skill_on_cooldown(clamped_slot):
 		return
 
-	# Vira para o alvo se houver um monstro selecionado/proximo
 	var target: EntityVisual = _entities.get(_selected_target_id, null)
 	if target == null or target.entity_type != MmoNetClient.TYPE_MONSTER or target.position.distance_to(local.position) > 6.5:
 		target = _find_nearest_by_type(local.position, MmoNetClient.TYPE_MONSTER, 6.5)
@@ -373,12 +383,12 @@ func _try_cast_skill_slot(slot_idx: int) -> void:
 
 	if _offline_mode:
 		if target != null and target.position.distance_to(local.position) <= 5.5:
-			var dmg_preview: int = 24 + clamped_slot * 18
+			var dmg_preview: int = 240 + clamped_slot * 485
+			var is_crit: bool = clamped_slot > 0
 			target.trigger_hit_recoil()
-			target.spawn_floating_damage("-%d%s" % [dmg_preview, "!" if clamped_slot > 0 else ""], Color(1.0, 0.86, 0.24) if clamped_slot > 0 else Color.WHITE)
+			target.spawn_floating_damage(("CRIT %d" % dmg_preview) if is_crit else ("-%d" % dmg_preview), Color(1.0, 0.86, 0.22) if is_crit else Color.WHITE, is_crit)
 		return
 
-	# Se estiver online e houver monstro ao alcance, envia o ataque autoritativo ao mmo-server
 	if target != null and target.position.distance_to(local.position) <= 5.0 and net.is_server_connected():
 		var skills: Array = _last_prog.get("skills", [0])
 		var server_skill_id: int = int(skills[clamped_slot]) if clamped_slot < skills.size() else 0
@@ -405,7 +415,7 @@ func _try_interact_nearest() -> void:
 func _find_entity_near(pos: Vector3, max_r: float) -> EntityVisual:
 	var best: EntityVisual = null
 	var best_d := max_r
-	for e in _entities.values():
+	for e: EntityVisual in _entities.values():
 		if e.is_local_player or e.entity_type == MmoNetClient.TYPE_PLAYER:
 			continue
 		var d := Vector2(e.position.x - pos.x, e.position.z - pos.z).length()
@@ -418,7 +428,7 @@ func _find_entity_near(pos: Vector3, max_r: float) -> EntityVisual:
 func _find_nearest_by_type(from_pos: Vector3, etype: int, max_r: float) -> EntityVisual:
 	var best: EntityVisual = null
 	var best_d := max_r
-	for e in _entities.values():
+	for e: EntityVisual in _entities.values():
 		if e.entity_type != etype:
 			continue
 		var d := from_pos.distance_to(e.position)
@@ -431,7 +441,7 @@ func _find_nearest_by_type(from_pos: Vector3, etype: int, max_r: float) -> Entit
 func _find_nearest_interactable(from_pos: Vector3, max_r: float) -> EntityVisual:
 	var best: EntityVisual = null
 	var best_d := max_r
-	for e in _entities.values():
+	for e: EntityVisual in _entities.values():
 		if e.entity_type != MmoNetClient.TYPE_NPC and e.entity_type != MmoNetClient.TYPE_RESOURCE_NODE:
 			continue
 		var d := from_pos.distance_to(e.position)

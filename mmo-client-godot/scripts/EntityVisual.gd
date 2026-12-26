@@ -498,20 +498,21 @@ func _build_darksteel_vein_mesh() -> void:
 
 func _build_target_ring() -> void:
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.88 if not is_boss else 1.55
-	torus.outer_radius = 1.02 if not is_boss else 1.75
+	torus.inner_radius = 0.92 if not is_boss else 1.55
+	torus.outer_radius = 0.98 if is_local_player else (1.02 if not is_boss else 1.75)
 	_target_ring = MeshInstance3D.new()
 	_target_ring.mesh = torus
-	_target_ring.position = Vector3(0.0, 0.08, 0.0)
+	_target_ring.position = Vector3(0.0, 0.06, 0.0)
 	var mat := StandardMaterial3D.new()
-	var ring_col: Color = Color(0.98, 0.24, 0.22) if entity_type == MmoNetClient.TYPE_MONSTER else Color(0.98, 0.84, 0.28)
+	var ring_col: Color = Color(0.95, 0.92, 0.78, 0.72) if is_local_player else (Color(0.98, 0.24, 0.22) if entity_type == MmoNetClient.TYPE_MONSTER else Color(0.98, 0.84, 0.28))
 	mat.albedo_color = ring_col
 	mat.emission_enabled = true
 	mat.emission = ring_col
-	mat.emission_energy_multiplier = 2.4
+	mat.emission_energy_multiplier = 1.6 if is_local_player else 2.4
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_target_ring.material_override = mat
-	_target_ring.visible = false
+	_target_ring.visible = is_local_player
 	add_child(_target_ring)
 
 
@@ -643,22 +644,24 @@ func trigger_hit_recoil() -> void:
 	_hit_flash_timer = 0.16
 
 
-func spawn_floating_damage(text: String, color: Color) -> void:
+func spawn_floating_damage(text: String, color: Color, is_crit: bool = false) -> void:
 	var lbl := Label3D.new()
 	lbl.text = text
-	lbl.position = Vector3(randf_range(-0.35, 0.35), 2.25 if not is_boss else 3.4, randf_range(-0.25, 0.25))
+	lbl.position = Vector3(randf_range(-0.42, 0.42), 2.35 if not is_boss else 3.5, randf_range(-0.28, 0.28))
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.no_depth_test = true
-	lbl.font_size = 44
-	lbl.outline_size = 10
+	lbl.font_size = 64 if is_crit else 44
+	lbl.outline_size = 14 if is_crit else 10
 	lbl.modulate = color
-	lbl.outline_modulate = Color(0.04, 0.02, 0.02, 1.0)
+	lbl.outline_modulate = Color(0.05, 0.02, 0.01, 1.0)
+	lbl.scale = Vector3.ONE * (1.55 if is_crit else 1.15)
 	add_child(lbl)
 
 	var tw := create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(lbl, "position:y", lbl.position.y + 1.45, 0.90).set_ease(Tween.EASE_OUT)
-	tw.tween_property(lbl, "modulate:a", 0.0, 0.90).set_delay(0.25)
+	tw.tween_property(lbl, "scale", Vector3.ONE * (1.05 if is_crit else 0.92), 0.18).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "position:y", lbl.position.y + (1.75 if is_crit else 1.35), 0.95).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.85).set_delay(0.30)
 	tw.chain().tween_callback(lbl.queue_free)
 
 

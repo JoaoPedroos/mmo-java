@@ -1,11 +1,12 @@
 # Quadro da Sprint - mmo-java
 
 ## Sprint Ativa
-- **Sprint:** Sprint 14 - Personagens 3D Avatara, Animacoes & VFX das 6 Skills (Free-Cast) e HUD AAA Ornamentada — **CONCLUIDA / PRONTA PARA TESTE**
-- **Objetivo:** Elevar o design visual e o combate do cliente Godot 4 (`mmo-client-godot/`) para o padrao **Avatara / Lineage 2 / MIR4**:
-  - **Heroi 3D esculpido estilo Avatara** (`EntityVisual.gd`): armadura completa em camadas, ombreiras com espinhos dourados, peitoral V-taper com gema runica, elmo com visor luminoso e asas, capa articulada no vento, Montante Runica / Cajado Arcano / Martelo de Guerra, mais coroa dourada e aura rubra pulsante no **Rei Goblin**.
-  - **Skills livres a qualquer momento (Free-Cast)** em `MainGame.gd` + **animacoes e VFX 3D dedicados para cada uma das 6 skills (`[1..6]`) e Cura (`[Q]`)**: Golpe Runico, Corte Giratorio 360, Salto Quebra-Terra Flamejante, Lamina Sombria Dupla, Tempestade Arcana, Juizo Mitico Celestial e Aura Esmeralda + camera shake em `MmoCameraRig.gd`.
-  - **HUD MMORPG AAA Dark-Gold** (`MmoHud.gd`): molduras metalicas pintadas (`portrait_frame.png`, `skill_slot_frame.png`, `ornate_panel_9slice.png`), retrato circular alado com nivel, barras polidas de HP/MP/XP e hotbar ornamentada clicavel.
+- **Sprint:** Sprint 15 - HUD Clean Estilo Avatara + MIR4 (Medalhoes Circulares de Skills no Centro, Minimapa Quadrado ao Vivo, Chat Transparente e CRITs Pop-Up) — **CONCLUIDA / PRONTA PARA TESTE**
+- **Objetivo:** Alinhar 100% da interface com as referencias visuais de **Avatara** e **MIR4**:
+  - Topo esquerdo ultra-limpo (`Nv.`, `⚔ CP`, `Zona Segura/Combate`, barras finas de HP/MP e card de Missao translucido sem molduras pesadas).
+  - Topo direito minimalista + **Minimapa quadrado ao vivo** estilo Avatara (Zona Segura, Mina, Arena do Boss, entidades e seta direcional do jogador).
+  - **Medalhoes circulares de skills `[1..6]` + Pocao `[Q]` + orbe `AUTO [B]`** flutuando limpos no centro inferior com aneis metalicos finos e cooldown circular.
+  - Chat transparente flutuante no canto inferior esquerdo, barra ultra-fina de EXP/status na base, anel luminoso clean sob o heroi e numeros **`CRIT`** com pop-up estilo MIR4.
 
 ## Historico de Sprints Concluidas
 - **[Sprint 1 & 2]** Monorepo Gradle, `mmo-shared` inicial e `mmo-client` OpenGL 3.3 com camera orbital concluidos.
@@ -21,4 +22,5 @@
 - **[Sprint 11 & 11.5 - APROVADA]** Modais clicaveis `[C/I/M]`, gate de nivel minimo no Mercado (`minMarketSellLevel = 2`), drop negociavel no Bau do Boss e loader `.glb` multi-malha (107/107 testes, commits `e6250af`..`8712784`).
 - **[Sprint 12 - APROVADA]** Edicao AVATARA no cliente LWJGL + classe `Arcanista` no servidor autoritativo (111/111 testes, commit `676b082`).
 - **[Sprint 13 - APROVADA]** Nova base do cliente 3D em **Godot 4** (`mmo-client-godot/`) estilo Lineage 2 / Shaiya / Avatara conectado diretamente ao `mmo-server` Java (commits `ec1cb7e`..`294fea7`).
-- **[Sprint 14 - CONCLUIDA]** Heroi 3D esculpido Avatara + Rei Goblin com coroa/aura, 6 skills livres (Free-Cast) com animacoes/VFX 3D + camera shake e HUD AAA ornamentada em ouro/aco (111/111 testes Gradle verdes).
+- **[Sprint 14 - APROVADA]** Heroi 3D esculpido Avatara + Rei Goblin com coroa/aura, 6 skills livres (Free-Cast) com animacoes/VFX 3D + camera shake e HUD ornamentada (commit `0e9de35`).
+- **[Sprint 15 - CONCLUIDA]** HUD Clean estilo Avatara + MIR4 com medalhoes circulares de skills no centro, Minimapa quadrado ao vivo, chat transparente e pop-ups `CRIT` (111/111 testes Gradle verdes).

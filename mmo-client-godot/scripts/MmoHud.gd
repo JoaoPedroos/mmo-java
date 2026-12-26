@@ -1,9 +1,12 @@
 class_name MmoHud
 extends CanvasLayer
 
-## HUD MMORPG AAA estilo AVATARA / LINEAGE 2 / MIR4 com molduras metalicas douradas pintadas
-## (portrait_frame.png, skill_slot_frame.png, ornate_panel_9slice.png), barras polidas de HP/MP/XP,
-## hotbar clicavel livre [Q] + [1..6], tracker de missao elegante e modais [C]/[I]/[M].
+## HUD Clean estilo AVATARA + MIR4:
+## - Topo esquerdo limpo (Nivel + CP + Zona Segura + barras finas HP/MP + card de Missao translucido)
+## - Topo centro limpo (Barra de Alvo / World Boss)
+## - Topo direito minimalista (Icones de menu sem caixas pesadas + Minimapa quadrado ao vivo estilo Avatara)
+## - Centro inferior com MEDALHOES CIRCULARES de Skills [1..6] + Pocao [Q] + AUTO [B] flutuando limpos
+## - Chat transparente flutuante no canto inferior esquerdo + barra de status/EXP ultra-fina na base
 
 signal login_requested(host: String, port: int, player_name: String)
 signal offline_requested(player_name: String)
@@ -14,10 +17,10 @@ signal camera_cycle_clicked()
 signal slash_command_requested(command: String)
 signal chat_submitted(text: String)
 
-const COL_GOLD := Color(0.88, 0.72, 0.34, 1.0)
-const COL_GOLD_BRIGHT := Color(1.0, 0.90, 0.56, 1.0)
-const COL_TEXT := Color(0.95, 0.94, 0.90, 1.0)
-const COL_MUTED := Color(0.72, 0.74, 0.80, 1.0)
+const COL_GOLD := Color(0.92, 0.78, 0.42, 1.0)
+const COL_GOLD_BRIGHT := Color(1.0, 0.92, 0.62, 1.0)
+const COL_TEXT := Color(0.96, 0.96, 0.94, 1.0)
+const COL_MUTED := Color(0.76, 0.78, 0.84, 1.0)
 
 const SKILL_NAMES := [
 	"Golpe Runico",
@@ -30,54 +33,54 @@ const SKILL_NAMES := [
 
 const SKILL_COOLDOWNS := [0.45, 2.2, 3.2, 2.8, 4.0, 5.5]
 
-var _ornate_panel_tex: Texture2D = null
-var _portrait_frame_tex: Texture2D = null
-var _portrait_hero_tex: Texture2D = null
-var _skill_frame_tex: Texture2D = null
-
-# Elementos do Hero Card (Top-Left)
-var _hero_name_lbl: Label
-var _hero_level_lbl: Label
+# Top-Left (Clean Avatara/MIR4)
+var _hero_lv_lbl: Label
 var _hero_cp_lbl: Label
-var _hero_class_lbl: Label
+var _hero_zone_lbl: Label
 var _hero_hp_bar: ProgressBar
 var _hero_hp_lbl: Label
 var _hero_mp_bar: ProgressBar
-var _hero_meta_lbl: Label
+var _hero_mp_lbl: Label
+var _quest_title_lbl: Label
+var _quest_desc_lbl: Label
 
-# Target Frame (Top-Center)
-var _target_panel: PanelContainer
+# Top-Center Target
+var _target_root: VBoxContainer
 var _target_name_lbl: Label
 var _target_hp_bar: ProgressBar
 var _target_hp_lbl: Label
 
-# Top-Right & Quest Tracker
-var _cam_badge_lbl: Label
-var _auto_btn: Button
-var _quest_title_lbl: Label
-var _quest_desc_lbl: Label
+# Top-Right Minimap
+var _minimap: Control
+var _minimap_zone_lbl: Label
+var _minimap_entities: Array[Dictionary] = []
+var _minimap_player_pos: Vector3 = Vector3.ZERO
+var _minimap_player_yaw: float = 0.0
 
-# Prompt de Interacao [E]
+# Interact & Event Banner
 var _interact_banner: PanelContainer
 var _interact_lbl: Label
-
-# Chat (Bottom-Left)
-var _chat_log: RichTextLabel
-var _chat_input: LineEdit
-
-# Hotbar (Bottom-Center) + Barra de XP inferior
-var _skill_buttons: Array[Button] = []
-var _skill_cd_labels: Array[Label] = []
-var _skill_cd_overlays: Array[ColorRect] = []
-var _skill_cds: PackedFloat32Array = PackedFloat32Array([0, 0, 0, 0, 0, 0])
-var _potion_count_lbl: Label
-var _xp_bar: ProgressBar
-var _xp_lbl: Label
-
-# Banner de Despertar / Eventos
 var _banner_panel: PanelContainer
 var _banner_lbl: Label
 var _banner_timer: float = 0.0
+
+# Chat Transparente (Bottom-Left)
+var _chat_log: RichTextLabel
+var _chat_input: LineEdit
+
+# Circular Skill Medallions (Bottom-Center)
+var _auto_orb: Button
+var _auto_orb_lbl: Label
+var _potion_count_lbl: Label
+var _skill_buttons: Array[Button] = []
+var _skill_cd_labels: Array[Label] = []
+var _skill_cd_panels: Array[Panel] = []
+var _skill_cds: PackedFloat32Array = PackedFloat32Array([0, 0, 0, 0, 0, 0])
+
+# Bottom Ultra-Slim Status & XP Strip
+var _xp_bar: ProgressBar
+var _status_left_lbl: Label
+var _status_right_lbl: Label
 
 # Modais [C]/[I]/[M]
 var _modal_backdrop: ColorRect
@@ -85,13 +88,13 @@ var _modal_title_lbl: Label
 var _modal_content: VBoxContainer
 var _active_modal: String = ""
 
-# Tela de Login
+# Tela de Login Clean
 var _login_overlay: ColorRect
 var _host_edit: LineEdit
 var _name_edit: LineEdit
 var _login_status_lbl: Label
 
-# Estado em cache
+# Estado
 var _current_class: String = "GUERREIRO"
 var _equipped_text: String = "Espada Runica +0"
 var _stashed_text: String = "Nenhuma"
@@ -105,29 +108,16 @@ var _last_prog: Dictionary = {
 
 
 func _ready() -> void:
-	_load_ui_textures()
-	_build_hero_frame()
-	_build_target_frame()
-	_build_top_right_and_quest()
+	_build_top_left_clean()
+	_build_top_center_target()
+	_build_top_right_menu_and_minimap()
 	_build_interact_banner()
 	_build_event_banner()
-	_build_chat_panel()
-	_build_hotbar_and_xp()
+	_build_floating_chat()
+	_build_circular_skill_bar()
+	_build_bottom_status_strip()
 	_build_modal_system()
 	_build_login_overlay()
-
-
-func _load_ui_textures() -> void:
-	if ResourceLoader.exists("res://assets/ui/ornate_panel_9slice.png"):
-		_ornate_panel_tex = load("res://assets/ui/ornate_panel_9slice.png")
-	if ResourceLoader.exists("res://assets/ui/portrait_frame.png"):
-		_portrait_frame_tex = load("res://assets/ui/portrait_frame.png")
-	if ResourceLoader.exists("res://assets/ui/portrait_hero_circle.png"):
-		_portrait_hero_tex = load("res://assets/ui/portrait_hero_circle.png")
-	elif ResourceLoader.exists("res://assets/icons/portrait_hero.png"):
-		_portrait_hero_tex = load("res://assets/icons/portrait_hero.png")
-	if ResourceLoader.exists("res://assets/ui/skill_slot_frame.png"):
-		_skill_frame_tex = load("res://assets/ui/skill_slot_frame.png")
 
 
 func show_login_status(msg: String) -> void:
@@ -159,6 +149,19 @@ func is_skill_on_cooldown(slot_idx: int) -> bool:
 	return _skill_cds[slot_idx] > 0.05
 
 
+func update_minimap(player_pos: Vector3, player_yaw: float, entities_data: Array[Dictionary]) -> void:
+	_minimap_player_pos = player_pos
+	_minimap_player_yaw = player_yaw
+	_minimap_entities = entities_data
+	var in_safe := Vector2(player_pos.x, player_pos.z).length() <= 11.5
+	_hero_zone_lbl.text = "● Zona Segura" if in_safe else "● Zona de Combate"
+	_hero_zone_lbl.add_theme_color_override("font_color", Color(0.42, 0.96, 0.56) if in_safe else Color(1.0, 0.45, 0.36))
+	_minimap_zone_lbl.text = "Zona Segura" if in_safe else "Vale Sombrio"
+	_minimap_zone_lbl.add_theme_color_override("font_color", Color(0.42, 0.96, 0.56) if in_safe else Color(1.0, 0.65, 0.36))
+	if _minimap != null:
+		_minimap.queue_redraw()
+
+
 func update_hero_state(player_name: String, hp: int, max_hp: int, prog: Dictionary, cam_label: String, auto_on: bool) -> void:
 	_last_prog = prog
 	var lv: int = int(prog.get("combat_level", 1))
@@ -171,46 +174,46 @@ func update_hero_state(player_name: String, hp: int, max_hp: int, prog: Dictiona
 
 	var cp: int = (lv * 95) + (min_lv * 45) + (refine * 140) + (atk * 14) + (skills.size() * 165) + int(max_hp / 2)
 
-	_hero_name_lbl.text = player_name
-	_hero_level_lbl.text = str(lv)
-	_hero_cp_lbl.text = "CP %d" % cp
-	_hero_class_lbl.text = _current_class
+	_hero_lv_lbl.text = "Nv. %d" % lv
+	_hero_cp_lbl.text = "⚔ %d" % cp
 	_hero_hp_bar.max_value = maxf(1.0, float(max_hp))
 	_hero_hp_bar.value = float(hp)
 	_hero_hp_lbl.text = "%d / %d" % [hp, max_hp]
 	_hero_mp_bar.value = 100.0
-	_hero_meta_lbl.text = "Aco Sombrio: %d   |   Arma +%d   |   ATK %d" % [ore, refine, atk]
-	_potion_count_lbl.text = "x%d" % pots
+	_hero_mp_lbl.text = "100 / 100"
+	_potion_count_lbl.text = "%d" % pots
 
-	_cam_badge_lbl.text = cam_label
-	_auto_btn.text = "[B] AUTO: ON" if auto_on else "[B] AUTO: OFF"
-	_auto_btn.add_theme_color_override("font_color", Color(0.35, 1.0, 0.55) if auto_on else COL_GOLD_BRIGHT)
+	# Estilo do orbe AUTO [B]
+	var auto_ring := Color(0.32, 0.96, 1.0) if auto_on else Color(0.65, 0.68, 0.75, 0.85)
+	_auto_orb.add_theme_stylebox_override("normal", _make_circle_box(Color(0.06, 0.14, 0.22, 0.88) if auto_on else Color(0.06, 0.08, 0.12, 0.72), auto_ring, 2))
+	_auto_orb_lbl.text = "AUTO\nON" if auto_on else "AUTO\n[B]"
+	_auto_orb_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.96) if auto_on else COL_TEXT)
 
-	# Barra de XP visual baseada na progressao atual
-	var xp_pct: float = clampf(float((lv * 37 + ore * 7) % 100), 12.0, 96.0)
+	# Barra de status limpa na base
+	var xp_pct: float = clampf(float((lv * 37 + ore * 7) % 100), 14.0, 96.0)
 	_xp_bar.value = xp_pct
-	_xp_lbl.text = "Nv.%d  %s   —   Maestria Combate %d  |  Mineracao %d" % [lv, _current_class, lv, min_lv]
+	_status_left_lbl.text = "EXP %.1f%%   |   %s (%s)   |   Aco Sombrio: %d" % [xp_pct, player_name, _current_class, ore]
+	_status_right_lbl.text = "Arma +%d  (ATK %d)   |   %s" % [refine, atk, cam_label]
 
-	# Atualiza tracker de missao
 	if lv < 2 and ore < 5:
 		_quest_title_lbl.text = "Despertar do Aco Sombrio"
-		_quest_desc_lbl.text = "Teste suas skills [1..6] e cace Goblins a Leste ou minere Aco Sombrio [E]."
+		_quest_desc_lbl.text = "Use skills [1..6], cace Goblins a Leste ou minere Aco [E]."
 	elif refine < 1:
 		_quest_title_lbl.text = "A Forja da Vila"
-		_quest_desc_lbl.text = "Fale com o Ferreiro [E] ou abra [I] FORJA para aprimorar sua arma."
+		_quest_desc_lbl.text = "Fale com o Ferreiro [E] ou abra [I] Forja para refinar."
 	else:
 		_quest_title_lbl.text = "Cacada ao Rei Goblin"
-		_quest_desc_lbl.text = "Avance ate as Ruinas a Nordeste e derrote o World Boss pelo Bau Dourado!"
+		_quest_desc_lbl.text = "Derrote o World Boss nas Ruinas a Nordeste pelo Bau Dourado!"
 
 
 func update_target(target: EntityVisual) -> void:
 	if target == null:
-		_target_panel.visible = false
+		_target_root.visible = false
 		return
-	_target_panel.visible = true
-	var prefix: String = "[WORLD BOSS] " if target.is_boss else ""
-	_target_name_lbl.text = prefix + target.display_name
-	_target_name_lbl.add_theme_color_override("font_color", Color(1.0, 0.45, 0.25) if target.is_boss else COL_GOLD_BRIGHT)
+	_target_root.visible = true
+	var tag: String = "BOSS  " if target.is_boss else "Nv.3  "
+	_target_name_lbl.text = tag + target.display_name
+	_target_name_lbl.add_theme_color_override("font_color", Color(1.0, 0.48, 0.28) if target.is_boss else COL_TEXT)
 	_target_hp_bar.max_value = maxf(1.0, float(target.max_hp))
 	_target_hp_bar.value = float(target.current_hp)
 	_target_hp_lbl.text = "%d / %d" % [target.current_hp, target.max_hp]
@@ -250,11 +253,11 @@ func push_chat_or_system(sender: String, message: String) -> void:
 	if message.contains("DESPERTOU") or message.contains("WORLD BOSS") or message.contains("EVOLUCAO") or message.contains("LENDARI"):
 		show_event_banner(message)
 
-	var hex := "#e8e6de"
+	var hex := "#f0f0ec"
 	if sender == "Sistema":
-		hex = "#f5d476"
+		hex = "#f5dc84"
 	elif sender == "Combate":
-		hex = "#ff9a76"
+		hex = "#ffa882"
 	var line: String = message if sender == "Sistema" or sender == "Combate" else ("%s: %s" % [sender, message])
 	_chat_log.append_text("[color=%s]%s[/color]\n" % [hex, line.replace("[", "[lb]")])
 
@@ -262,7 +265,7 @@ func push_chat_or_system(sender: String, message: String) -> void:
 func show_event_banner(text: String) -> void:
 	_banner_lbl.text = text
 	_banner_panel.visible = true
-	_banner_timer = 4.2
+	_banner_timer = 4.0
 
 
 func toggle_modal(which: String) -> void:
@@ -293,10 +296,10 @@ func _process(delta: float) -> void:
 		if _skill_cds[i] > 0.0:
 			_skill_cds[i] = maxf(0.0, _skill_cds[i] - delta)
 			if _skill_cds[i] > 0.05:
-				_skill_cd_overlays[i].visible = true
+				_skill_cd_panels[i].visible = true
 				_skill_cd_labels[i].text = "%.1f" % _skill_cds[i]
 			else:
-				_skill_cd_overlays[i].visible = false
+				_skill_cd_panels[i].visible = false
 				_skill_cd_labels[i].text = ""
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
@@ -305,26 +308,10 @@ func _process(delta: float) -> void:
 
 
 # =============================================================================
-# ESTILOS AAA (9-Slice Ornate Gold/Steel + Gradientes)
+# HELPERS DE ESTILO CLEAN (AVATARA / MIR4)
 # =============================================================================
 
-func _make_ornate_panel_style(pad_h: int = 12, pad_v: int = 10) -> StyleBox:
-	if _ornate_panel_tex != null:
-		var st := StyleBoxTexture.new()
-		st.texture = _ornate_panel_tex
-		st.texture_margin_left = 34.0
-		st.texture_margin_top = 34.0
-		st.texture_margin_right = 34.0
-		st.texture_margin_bottom = 34.0
-		st.content_margin_left = float(pad_h)
-		st.content_margin_top = float(pad_v)
-		st.content_margin_right = float(pad_h)
-		st.content_margin_bottom = float(pad_v)
-		return st
-	return _make_flat_box(Color(0.05, 0.06, 0.10, 0.90), COL_GOLD, 2, 6)
-
-
-func _make_flat_box(bg: Color, border: Color, bw: int = 1, radius: int = 4) -> StyleBoxFlat:
+func _make_glass_box(bg: Color, border: Color = Color.TRANSPARENT, bw: int = 0, radius: int = 4) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -336,316 +323,345 @@ func _make_flat_box(bg: Color, border: Color, bw: int = 1, radius: int = 4) -> S
 	sb.corner_radius_top_right = radius
 	sb.corner_radius_bottom_left = radius
 	sb.corner_radius_bottom_right = radius
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
-	sb.content_margin_top = 5
-	sb.content_margin_bottom = 5
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
 	return sb
 
 
-func _style_shadow_label(lbl: Label, size: int, color: Color = COL_TEXT) -> void:
+func _make_circle_box(bg: Color, border: Color, bw: int = 2) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.border_width_left = bw
+	sb.border_width_top = bw
+	sb.border_width_right = bw
+	sb.border_width_bottom = bw
+	sb.corner_radius_top_left = 40
+	sb.corner_radius_top_right = 40
+	sb.corner_radius_bottom_left = 40
+	sb.corner_radius_bottom_right = 40
+	return sb
+
+
+func _style_clean_label(lbl: Label, size: int, color: Color = COL_TEXT) -> void:
 	lbl.add_theme_font_size_override("font_size", size)
 	lbl.add_theme_color_override("font_color", color)
-	lbl.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.04, 0.95))
+	lbl.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05, 0.92))
 	lbl.add_theme_constant_override("outline_size", 3)
 
 
-func _make_glossy_bar(fill_top: Color, bg_col: Color, h: float) -> ProgressBar:
+func _make_slim_bar(fill_col: Color, bg_col: Color, h: float) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
 	bar.custom_minimum_size = Vector2(0, h)
-	var bg := _make_flat_box(bg_col, Color(0.45, 0.36, 0.18, 0.9), 1, 3)
+	var bg := _make_glass_box(bg_col, Color(1.0, 1.0, 1.0, 0.14), 1, 2)
 	bg.content_margin_left = 0; bg.content_margin_right = 0; bg.content_margin_top = 0; bg.content_margin_bottom = 0
-	var fg := _make_flat_box(fill_top, fill_top.lightened(0.35), 1, 3)
+	var fg := _make_glass_box(fill_col, Color.TRANSPARENT, 0, 2)
 	fg.content_margin_left = 0; fg.content_margin_right = 0; fg.content_margin_top = 0; fg.content_margin_bottom = 0
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fg)
 	return bar
 
 
-func _make_styled_button(txt: String, min_size: Vector2) -> Button:
+func _make_ghost_button(txt: String, min_size: Vector2) -> Button:
 	var b := Button.new()
 	b.text = txt
 	b.custom_minimum_size = min_size
 	b.add_theme_font_size_override("font_size", 12)
-	b.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
-	b.add_theme_color_override("font_hover_color", Color.WHITE)
-	b.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.04, 0.95))
-	b.add_theme_constant_override("outline_size", 2)
-	b.add_theme_stylebox_override("normal", _make_flat_box(Color(0.07, 0.08, 0.13, 0.90), Color(0.76, 0.60, 0.26, 0.95), 1, 4))
-	b.add_theme_stylebox_override("hover", _make_flat_box(Color(0.18, 0.15, 0.24, 0.96), COL_GOLD_BRIGHT, 2, 4))
-	b.add_theme_stylebox_override("pressed", _make_flat_box(Color(0.26, 0.20, 0.12, 0.98), COL_GOLD_BRIGHT, 2, 4))
+	b.add_theme_color_override("font_color", COL_TEXT)
+	b.add_theme_color_override("font_hover_color", COL_GOLD_BRIGHT)
+	b.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05, 0.94))
+	b.add_theme_constant_override("outline_size", 3)
+	b.add_theme_stylebox_override("normal", _make_glass_box(Color(0.05, 0.07, 0.10, 0.36), Color(1.0, 1.0, 1.0, 0.12), 1, 4))
+	b.add_theme_stylebox_override("hover", _make_glass_box(Color(0.14, 0.16, 0.22, 0.65), COL_GOLD, 1, 4))
+	b.add_theme_stylebox_override("pressed", _make_glass_box(Color(0.24, 0.20, 0.12, 0.80), COL_GOLD_BRIGHT, 1, 4))
 	return b
 
 
 # =============================================================================
-# 1. HERO UNIT FRAME (Top-Left: Retrato Circular Dourado + Barras Polidas)
+# 1. TOPO ESQUERDO CLEAN (MIR4 + AVATARA: Nv, CP, HP/MP finas + Missao)
 # =============================================================================
 
-func _build_hero_frame() -> void:
-	var holder := Control.new()
-	holder.position = Vector2(14, 12)
-	holder.custom_minimum_size = Vector2(400, 108)
-	add_child(holder)
-
-	# Painel de status atras do retrato circular
-	var stats_panel := PanelContainer.new()
-	stats_panel.position = Vector2(74, 14)
-	stats_panel.custom_minimum_size = Vector2(316, 82)
-	stats_panel.add_theme_stylebox_override("panel", _make_ornate_panel_style(26, 8))
-	holder.add_child(stats_panel)
-
+func _build_top_left_clean() -> void:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
-	stats_panel.add_child(v)
+	v.position = Vector2(18, 12)
+	v.custom_minimum_size = Vector2(268, 0)
+	v.add_theme_constant_override("separation", 5)
+	add_child(v)
 
-	var top_row := HBoxContainer.new()
-	v.add_child(top_row)
+	# Linha 1: Nivel + CP + Zona (estilo MIR4)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	v.add_child(head)
 
-	_hero_name_lbl = Label.new()
-	_hero_name_lbl.text = "Heroi"
-	_style_shadow_label(_hero_name_lbl, 15, COL_GOLD_BRIGHT)
-	top_row.add_child(_hero_name_lbl)
-
-	_hero_class_lbl = Label.new()
-	_hero_class_lbl.text = "GUERREIRO"
-	_hero_class_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hero_class_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_shadow_label(_hero_class_lbl, 11, Color(0.66, 0.86, 1.0))
-	top_row.add_child(_hero_class_lbl)
+	_hero_lv_lbl = Label.new()
+	_hero_lv_lbl.text = "Nv. 1"
+	_style_clean_label(_hero_lv_lbl, 17, COL_GOLD_BRIGHT)
+	head.add_child(_hero_lv_lbl)
 
 	_hero_cp_lbl = Label.new()
-	_hero_cp_lbl.text = "CP 1250"
-	_style_shadow_label(_hero_cp_lbl, 13, Color(1.0, 0.84, 0.32))
-	top_row.add_child(_hero_cp_lbl)
+	_hero_cp_lbl.text = "⚔ 1250"
+	_style_clean_label(_hero_cp_lbl, 16, COL_TEXT)
+	head.add_child(_hero_cp_lbl)
 
-	# Barra de HP Rubi
-	_hero_hp_bar = _make_glossy_bar(Color(0.82, 0.14, 0.16), Color(0.14, 0.04, 0.05, 0.95), 18)
+	_hero_zone_lbl = Label.new()
+	_hero_zone_lbl.text = "● Zona Segura"
+	_hero_zone_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hero_zone_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_clean_label(_hero_zone_lbl, 11, Color(0.42, 0.96, 0.56))
+	head.add_child(_hero_zone_lbl)
+
+	# Barra de HP limpa e nitida
+	_hero_hp_bar = _make_slim_bar(Color(0.84, 0.16, 0.16), Color(0.08, 0.08, 0.10, 0.72), 16)
 	v.add_child(_hero_hp_bar)
 	_hero_hp_lbl = Label.new()
 	_hero_hp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hero_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hero_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_shadow_label(_hero_hp_lbl, 11, Color.WHITE)
+	_style_clean_label(_hero_hp_lbl, 11, Color.WHITE)
 	_hero_hp_bar.add_child(_hero_hp_lbl)
 
-	# Barra de MP / Energia Safira
-	_hero_mp_bar = _make_glossy_bar(Color(0.16, 0.46, 0.90), Color(0.04, 0.08, 0.16, 0.95), 9)
+	# Barra de MP fina azul
+	_hero_mp_bar = _make_slim_bar(Color(0.16, 0.50, 0.94), Color(0.06, 0.08, 0.12, 0.72), 12)
 	_hero_mp_bar.max_value = 100.0
 	_hero_mp_bar.value = 100.0
 	v.add_child(_hero_mp_bar)
+	_hero_mp_lbl = Label.new()
+	_hero_mp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hero_mp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hero_mp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_style_clean_label(_hero_mp_lbl, 9, Color(0.90, 0.95, 1.0))
+	_hero_mp_bar.add_child(_hero_mp_lbl)
 
-	_hero_meta_lbl = Label.new()
-	_hero_meta_lbl.text = "Aco Sombrio: 0  |  Arma +0  |  ATK 24"
-	_style_shadow_label(_hero_meta_lbl, 11, COL_MUTED)
-	v.add_child(_hero_meta_lbl)
+	# Espacamento pequeno ate o card de Missao (igual ao Avatara!)
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 10)
+	v.add_child(sp)
 
-	# Retrato Circular Dourado com Brasao Alado (sobreposto a esquerda!)
-	var p_wrap := Control.new()
-	p_wrap.position = Vector2(0, 0)
-	p_wrap.custom_minimum_size = Vector2(104, 104)
-	p_wrap.size = Vector2(104, 104)
-	holder.add_child(p_wrap)
+	var q_tab := Label.new()
+	q_tab.text = "Missao"
+	_style_clean_label(q_tab, 12, COL_GOLD_BRIGHT)
+	v.add_child(q_tab)
 
-	var p_img := TextureRect.new()
-	p_img.set_anchors_preset(Control.PRESET_FULL_RECT)
-	p_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	p_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	if _portrait_hero_tex != null:
-		p_img.texture = _portrait_hero_tex
-	p_wrap.add_child(p_img)
-
-	var p_frame := TextureRect.new()
-	p_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	p_frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	p_frame.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	if _portrait_frame_tex != null:
-		p_frame.texture = _portrait_frame_tex
-	p_wrap.add_child(p_frame)
-
-	# Emblema de Nivel circular dourado
-	var lv_badge := PanelContainer.new()
-	lv_badge.position = Vector2(72, 72)
-	lv_badge.custom_minimum_size = Vector2(28, 26)
-	lv_badge.add_theme_stylebox_override("panel", _make_flat_box(Color(0.08, 0.06, 0.05, 0.96), COL_GOLD_BRIGHT, 2, 12))
-	p_wrap.add_child(lv_badge)
-
-	_hero_level_lbl = Label.new()
-	_hero_level_lbl.text = "1"
-	_hero_level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hero_level_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_shadow_label(_hero_level_lbl, 12, COL_GOLD_BRIGHT)
-	lv_badge.add_child(_hero_level_lbl)
-
-
-# =============================================================================
-# 2. TARGET / WORLD BOSS FRAME (Top-Center)
-# =============================================================================
-
-func _build_target_frame() -> void:
-	_target_panel = PanelContainer.new()
-	_target_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_target_panel.offset_left = -185
-	_target_panel.offset_right = 185
-	_target_panel.offset_top = 14
-	_target_panel.add_theme_stylebox_override("panel", _make_ornate_panel_style(16, 10))
-	_target_panel.visible = false
-	add_child(_target_panel)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
-	_target_panel.add_child(v)
-
-	_target_name_lbl = Label.new()
-	_target_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_shadow_label(_target_name_lbl, 14, COL_GOLD_BRIGHT)
-	v.add_child(_target_name_lbl)
-
-	_target_hp_bar = _make_glossy_bar(Color(0.86, 0.14, 0.16), Color(0.14, 0.04, 0.04, 0.95), 18)
-	v.add_child(_target_hp_bar)
-
-	_target_hp_lbl = Label.new()
-	_target_hp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_target_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_target_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_shadow_label(_target_hp_lbl, 11, Color.WHITE)
-	_target_hp_bar.add_child(_target_hp_lbl)
-
-
-# =============================================================================
-# 3. MENU SUPERIOR DIREITO + TRACKER DE MISSAO
-# =============================================================================
-
-func _build_top_right_and_quest() -> void:
-	var root_v := VBoxContainer.new()
-	root_v.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	root_v.offset_left = -290
-	root_v.offset_right = -16
-	root_v.offset_top = 14
-	root_v.add_theme_constant_override("separation", 8)
-	add_child(root_v)
-
-	# Barra de atalhos MMORPG compactos
-	var nav_h := HBoxContainer.new()
-	nav_h.alignment = BoxContainer.ALIGNMENT_END
-	nav_h.add_theme_constant_override("separation", 5)
-	root_v.add_child(nav_h)
-
-	for item in [["[C] Classe", "CLASSES"], ["[I] Forja", "FORGE"], ["[M] Mercado", "MARKET"]]:
-		var b := _make_styled_button(item[0], Vector2(86, 28))
-		var modal_key: String = item[1]
-		b.pressed.connect(func(): toggle_modal(modal_key))
-		nav_h.add_child(b)
-
-	# Controles de Camera e Auto-Combate
-	var ctrl_h := HBoxContainer.new()
-	ctrl_h.alignment = BoxContainer.ALIGNMENT_END
-	ctrl_h.add_theme_constant_override("separation", 5)
-	root_v.add_child(ctrl_h)
-
-	var cam_btn := _make_styled_button("[V] Camera", Vector2(96, 26))
-	cam_btn.pressed.connect(func(): camera_cycle_clicked.emit())
-	ctrl_h.add_child(cam_btn)
-
-	_auto_btn = _make_styled_button("[B] AUTO: OFF", Vector2(108, 26))
-	_auto_btn.pressed.connect(func(): auto_toggled.emit())
-	ctrl_h.add_child(_auto_btn)
-
-	_cam_badge_lbl = Label.new()
-	_cam_badge_lbl.text = "LINEAGE 3D"
-	_cam_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_shadow_label(_cam_badge_lbl, 11, COL_MUTED)
-	root_v.add_child(_cam_badge_lbl)
-
-	# Card de Missao translucido elegante (estilo MIR4 / Avatara)
 	var q_panel := PanelContainer.new()
-	q_panel.add_theme_stylebox_override("panel", _make_flat_box(Color(0.05, 0.06, 0.11, 0.72), Color(0.76, 0.62, 0.28, 0.78), 1, 5))
-	root_v.add_child(q_panel)
+	q_panel.add_theme_stylebox_override("panel", _make_glass_box(Color(0.05, 0.06, 0.09, 0.52), Color(0.90, 0.78, 0.42, 0.28), 1, 3))
+	v.add_child(q_panel)
 
 	var qv := VBoxContainer.new()
 	qv.add_theme_constant_override("separation", 3)
 	q_panel.add_child(qv)
 
-	var q_tag := Label.new()
-	q_tag.text = "MISSAO PRINCIPAL"
-	_style_shadow_label(q_tag, 10, Color(0.45, 0.88, 1.0))
-	qv.add_child(q_tag)
-
 	_quest_title_lbl = Label.new()
 	_quest_title_lbl.text = "Despertar do Aco Sombrio"
-	_style_shadow_label(_quest_title_lbl, 13, COL_GOLD_BRIGHT)
+	_style_clean_label(_quest_title_lbl, 13, COL_GOLD_BRIGHT)
 	qv.add_child(_quest_title_lbl)
 
 	_quest_desc_lbl = Label.new()
 	_quest_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_shadow_label(_quest_desc_lbl, 11, COL_TEXT)
+	_style_clean_label(_quest_desc_lbl, 11, Color(0.90, 0.90, 0.88))
 	qv.add_child(_quest_desc_lbl)
 
 
 # =============================================================================
-# 4. BANNERS DE INTERACAO [E] E EVENTOS EPICOS
+# 2. TOPO CENTRO CLEAN (Alvo / World Boss estilo MIR4)
+# =============================================================================
+
+func _build_top_center_target() -> void:
+	_target_root = VBoxContainer.new()
+	_target_root.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_target_root.offset_left = -155
+	_target_root.offset_right = 155
+	_target_root.offset_top = 14
+	_target_root.add_theme_constant_override("separation", 4)
+	_target_root.visible = false
+	add_child(_target_root)
+
+	_target_name_lbl = Label.new()
+	_target_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_clean_label(_target_name_lbl, 14, COL_TEXT)
+	_target_root.add_child(_target_name_lbl)
+
+	_target_hp_bar = _make_slim_bar(Color(0.86, 0.16, 0.16), Color(0.08, 0.08, 0.10, 0.78), 15)
+	_target_root.add_child(_target_hp_bar)
+
+	_target_hp_lbl = Label.new()
+	_target_hp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_target_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_target_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_style_clean_label(_target_hp_lbl, 10, Color.WHITE)
+	_target_hp_bar.add_child(_target_hp_lbl)
+
+
+# =============================================================================
+# 3. TOPO DIREITO MINIMALISTA + MINIMAPA AO VIVO (ESTILO AVATARA)
+# =============================================================================
+
+func _build_top_right_menu_and_minimap() -> void:
+	var root_v := VBoxContainer.new()
+	root_v.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	root_v.offset_left = -320
+	root_v.offset_right = -16
+	root_v.offset_top = 12
+	root_v.add_theme_constant_override("separation", 8)
+	add_child(root_v)
+
+	# Menu minimalista sem caixas pesadas
+	var nav_h := HBoxContainer.new()
+	nav_h.alignment = BoxContainer.ALIGNMENT_END
+	nav_h.add_theme_constant_override("separation", 6)
+	root_v.add_child(nav_h)
+
+	for item in [["Classe [C]", "CLASSES"], ["Forja [I]", "FORGE"], ["Mercado [M]", "MARKET"]]:
+		var b := _make_ghost_button(item[0], Vector2(78, 28))
+		var modal_key: String = item[1]
+		b.pressed.connect(func(): toggle_modal(modal_key))
+		nav_h.add_child(b)
+
+	var cam_btn := _make_ghost_button("Cam [V]", Vector2(64, 28))
+	cam_btn.pressed.connect(func(): camera_cycle_clicked.emit())
+	nav_h.add_child(cam_btn)
+
+	# Minimapa Quadrado Limpo (igual ao Avatara!)
+	var map_wrap := HBoxContainer.new()
+	map_wrap.alignment = BoxContainer.ALIGNMENT_END
+	root_v.add_child(map_wrap)
+
+	var map_panel := PanelContainer.new()
+	map_panel.custom_minimum_size = Vector2(156, 156)
+	var ms := _make_glass_box(Color(0.06, 0.08, 0.11, 0.66), Color(0.90, 0.80, 0.48, 0.45), 1, 4)
+	ms.content_margin_left = 3; ms.content_margin_right = 3; ms.content_margin_top = 3; ms.content_margin_bottom = 3
+	map_panel.add_theme_stylebox_override("panel", ms)
+	map_wrap.add_child(map_panel)
+
+	var map_inner := Control.new()
+	map_inner.set_anchors_preset(Control.PRESET_FULL_RECT)
+	map_inner.clip_contents = true
+	map_panel.add_child(map_inner)
+
+	_minimap = Control.new()
+	_minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_minimap.draw.connect(_draw_minimap)
+	map_inner.add_child(_minimap)
+
+	_minimap_zone_lbl = Label.new()
+	_minimap_zone_lbl.text = "Zona Segura"
+	_minimap_zone_lbl.position = Vector2(6, 4)
+	_style_clean_label(_minimap_zone_lbl, 11, Color(0.42, 0.96, 0.56))
+	map_inner.add_child(_minimap_zone_lbl)
+
+
+func _draw_minimap() -> void:
+	if _minimap == null:
+		return
+	var sz: Vector2 = _minimap.size
+	var half: Vector2 = sz * 0.5
+	var scale_f: float = sz.x / 76.0
+
+	# Fundo pergaminho-escuro sutil
+	_minimap.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.11, 0.13, 0.14, 0.82))
+	# Regiao da Vila (Zona Segura)
+	_minimap.draw_circle(half, 11.5 * scale_f, Color(0.24, 0.34, 0.26, 0.55))
+	# Regiao da Mina de Aco Sombrio (Oeste)
+	_minimap.draw_circle(half + Vector2(-12.0, -8.0) * scale_f, 6.0 * scale_f, Color(0.16, 0.36, 0.48, 0.55))
+	# Regiao da Arena do Rei Goblin (Nordeste)
+	_minimap.draw_circle(half + Vector2(24.0, -22.0) * scale_f, 9.5 * scale_f, Color(0.42, 0.16, 0.14, 0.60))
+
+	# Entidades ao vivo
+	for e in _minimap_entities:
+		var ep: Vector3 = e["pos"]
+		var pt: Vector2 = half + Vector2(ep.x, ep.z) * scale_f
+		var etype: int = int(e["type"])
+		var is_b: bool = bool(e["boss"])
+		var col := Color(0.45, 0.95, 0.55)
+		var r := 2.8
+		if is_b:
+			col = Color(1.0, 0.45, 0.16)
+			r = 4.6
+		elif etype == MmoNetClient.TYPE_MONSTER:
+			col = Color(0.96, 0.26, 0.26)
+			r = 3.0
+		elif etype == MmoNetClient.TYPE_NPC:
+			col = Color(1.0, 0.86, 0.36)
+			r = 3.2
+		elif etype == MmoNetClient.TYPE_RESOURCE_NODE:
+			col = Color(0.32, 0.86, 1.0)
+			r = 2.6
+		_minimap.draw_circle(pt, r, col)
+
+	# Seta dourada do jogador
+	var pp: Vector2 = half + Vector2(_minimap_player_pos.x, _minimap_player_pos.z) * scale_f
+	var fwd := Vector2(sin(_minimap_player_yaw), cos(_minimap_player_yaw)).normalized()
+	var right := Vector2(-fwd.y, fwd.x)
+	var tri := PackedVector2Array([
+		pp + fwd * 6.5,
+		pp - fwd * 4.0 + right * 4.2,
+		pp - fwd * 4.0 - right * 4.2
+	])
+	_minimap.draw_colored_polygon(tri, Color(1.0, 0.90, 0.34))
+
+
+# =============================================================================
+# 4. BANNERS CLEAN
 # =============================================================================
 
 func _build_interact_banner() -> void:
 	_interact_banner = PanelContainer.new()
 	_interact_banner.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_interact_banner.offset_left = -200
-	_interact_banner.offset_right = 200
-	_interact_banner.offset_top = -152
-	_interact_banner.offset_bottom = -114
-	_interact_banner.add_theme_stylebox_override("panel", _make_flat_box(Color(0.06, 0.07, 0.12, 0.88), COL_GOLD_BRIGHT, 2, 6))
+	_interact_banner.offset_left = -180
+	_interact_banner.offset_right = 180
+	_interact_banner.offset_top = -146
+	_interact_banner.offset_bottom = -112
+	_interact_banner.add_theme_stylebox_override("panel", _make_glass_box(Color(0.05, 0.07, 0.10, 0.72), COL_GOLD, 1, 16))
 	_interact_banner.visible = false
 	add_child(_interact_banner)
 
 	_interact_lbl = Label.new()
 	_interact_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_interact_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_shadow_label(_interact_lbl, 13, COL_GOLD_BRIGHT)
+	_style_clean_label(_interact_lbl, 13, COL_GOLD_BRIGHT)
 	_interact_banner.add_child(_interact_lbl)
 
 
 func _build_event_banner() -> void:
 	_banner_panel = PanelContainer.new()
 	_banner_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner_panel.offset_left = -290
-	_banner_panel.offset_right = 290
-	_banner_panel.offset_top = 88
-	_banner_panel.add_theme_stylebox_override("panel", _make_ornate_panel_style(16, 10))
+	_banner_panel.offset_left = -260
+	_banner_panel.offset_right = 260
+	_banner_panel.offset_top = 74
+	_banner_panel.add_theme_stylebox_override("panel", _make_glass_box(Color(0.05, 0.06, 0.10, 0.76), COL_GOLD, 1, 6))
 	_banner_panel.visible = false
 	add_child(_banner_panel)
 
 	_banner_lbl = Label.new()
 	_banner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_shadow_label(_banner_lbl, 15, COL_GOLD_BRIGHT)
+	_style_clean_label(_banner_lbl, 14, COL_GOLD_BRIGHT)
 	_banner_panel.add_child(_banner_lbl)
 
 
 # =============================================================================
-# 5. CHAT TRANSLUCIDO (Bottom-Left)
+# 5. CHAT TRANSPARENTE FLUTUANTE (ESTILO MIR4)
 # =============================================================================
 
-func _build_chat_panel() -> void:
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	panel.offset_left = 14
-	panel.offset_right = 360
-	panel.offset_top = -196
-	panel.offset_bottom = -26
-	panel.add_theme_stylebox_override("panel", _make_flat_box(Color(0.04, 0.05, 0.09, 0.56), Color(0.55, 0.45, 0.24, 0.48), 1, 5))
-	add_child(panel)
-
+func _build_floating_chat() -> void:
 	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	v.offset_left = 18
+	v.offset_right = 340
+	v.offset_top = -170
+	v.offset_bottom = -30
 	v.add_theme_constant_override("separation", 4)
-	panel.add_child(v)
+	add_child(v)
 
 	_chat_log = RichTextLabel.new()
 	_chat_log.bbcode_enabled = true
 	_chat_log.scroll_following = true
 	_chat_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_chat_log.add_theme_font_size_override("normal_font_size", 12)
-	_chat_log.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.04, 0.92))
-	_chat_log.add_theme_constant_override("outline_size", 2)
+	_chat_log.add_theme_color_override("font_outline_color", Color(0.01, 0.02, 0.03, 0.95))
+	_chat_log.add_theme_constant_override("outline_size", 3)
 	v.add_child(_chat_log)
 
 	_chat_input = LineEdit.new()
@@ -663,138 +679,166 @@ func _build_chat_panel() -> void:
 
 
 # =============================================================================
-# 6. HOTBAR ORNAMENTADA [Q] + [1..6] + BARRA DE XP INFERIOR
+# 6. MEDALHOES CIRCULARES DE SKILLS NO CENTRO (AVATARA + MIR4 CLEAN!)
 # =============================================================================
 
-func _build_hotbar_and_xp() -> void:
-	var dock := PanelContainer.new()
-	dock.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	dock.offset_left = -268
-	dock.offset_right = 268
-	dock.offset_top = -104
-	dock.offset_bottom = -24
-	dock.add_theme_stylebox_override("panel", _make_ornate_panel_style(16, 10))
-	add_child(dock)
-
+func _build_circular_skill_bar() -> void:
+	# Flutua limpo no centro inferior, SEM caixa pesada em volta!
 	var h := HBoxContainer.new()
+	h.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	h.offset_left = -310
+	h.offset_right = 310
+	h.offset_top = -104
+	h.offset_bottom = -30
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 8)
-	dock.add_child(h)
+	h.add_theme_constant_override("separation", 12)
+	add_child(h)
 
-	# Slot [Q] Pocao de Cura com moldura dourada
-	var pot_slot := _create_ornate_icon_slot("Q", "Pocao de Cura [Q]", "res://assets/icons/potion_hp.png")
-	pot_slot.pressed.connect(func(): heal_clicked.emit())
+	# Orbe circular AUTO [B] (estilo MIR4)
+	_auto_orb = Button.new()
+	_auto_orb.custom_minimum_size = Vector2(56, 56)
+	_auto_orb.tooltip_text = "Combate Automatico [B]"
+	_auto_orb.add_theme_stylebox_override("normal", _make_circle_box(Color(0.06, 0.08, 0.12, 0.72), Color(0.65, 0.68, 0.75, 0.85), 2))
+	_auto_orb.add_theme_stylebox_override("hover", _make_circle_box(Color(0.12, 0.18, 0.24, 0.85), COL_GOLD_BRIGHT, 2))
+	_auto_orb.add_theme_stylebox_override("pressed", _make_circle_box(Color(0.16, 0.24, 0.30, 0.92), COL_GOLD_BRIGHT, 2))
+	_auto_orb.pressed.connect(func(): auto_toggled.emit())
+	_auto_orb_lbl = Label.new()
+	_auto_orb_lbl.text = "AUTO\n[B]"
+	_auto_orb_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_auto_orb_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_auto_orb_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_style_clean_label(_auto_orb_lbl, 10, COL_TEXT)
+	_auto_orb.add_child(_auto_orb_lbl)
+	h.add_child(_auto_orb)
+
+	# Orbe circular Pocao [Q]
+	var pot_btn := _create_circular_medallion("Q", "Pocao de Cura [Q]", "res://assets/ui/skills/potion_hp_circle.png", 58)
+	pot_btn.pressed.connect(func(): heal_clicked.emit())
 	_potion_count_lbl = Label.new()
-	_potion_count_lbl.text = "x3"
+	_potion_count_lbl.text = "3"
 	_potion_count_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_potion_count_lbl.offset_left = -30
+	_potion_count_lbl.offset_left = -24
 	_potion_count_lbl.offset_top = -20
 	_potion_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_style_shadow_label(_potion_count_lbl, 11, Color(0.45, 1.0, 0.58))
-	pot_slot.add_child(_potion_count_lbl)
-	h.add_child(pot_slot)
+	_style_clean_label(_potion_count_lbl, 11, Color(0.55, 1.0, 0.68))
+	pot_btn.add_child(_potion_count_lbl)
+	h.add_child(pot_btn)
 
-	var sep := VSeparator.new()
-	h.add_child(sep)
-
-	# 6 Slots de Skills [1..6] — TODOS livres para testar e conjurar a qualquer momento!
+	# 6 Medalhoes Circulares de Skills [1..6] (centrados e limpos!)
 	_skill_buttons.clear()
 	_skill_cd_labels.clear()
-	_skill_cd_overlays.clear()
+	_skill_cd_panels.clear()
 
 	for i in range(6):
-		var slot := _create_ornate_icon_slot(str(i + 1), "%s [%d]" % [SKILL_NAMES[i], i + 1], "res://assets/icons/skill_%d.png" % i)
+		var orb := _create_circular_medallion(
+			str(i + 1),
+			"%s [%d]" % [SKILL_NAMES[i], i + 1],
+			"res://assets/ui/skills/skill_%d_circle.png" % i,
+			64
+		)
 		var idx: int = i
-		slot.pressed.connect(func(): skill_clicked.emit(idx))
-		h.add_child(slot)
-		_skill_buttons.append(slot)
-		_skill_cd_overlays.append(slot.get_meta("cd_overlay"))
-		_skill_cd_labels.append(slot.get_meta("cd_label"))
-
-	# Barra de XP Dourada na base da tela (estilo Lineage 2 / MIR4)
-	_xp_bar = _make_glossy_bar(Color(0.88, 0.68, 0.22), Color(0.05, 0.05, 0.08, 0.94), 16)
-	_xp_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_xp_bar.offset_top = -18
-	_xp_bar.offset_bottom = 0
-	_xp_bar.max_value = 100.0
-	_xp_bar.value = 34.0
-	add_child(_xp_bar)
-
-	_xp_lbl = Label.new()
-	_xp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_xp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_xp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_style_shadow_label(_xp_lbl, 10, Color(0.98, 0.94, 0.80))
-	_xp_bar.add_child(_xp_lbl)
+		orb.pressed.connect(func(): skill_clicked.emit(idx))
+		h.add_child(orb)
+		_skill_buttons.append(orb)
+		_skill_cd_panels.append(orb.get_meta("cd_panel"))
+		_skill_cd_labels.append(orb.get_meta("cd_label"))
 
 
-func _create_ornate_icon_slot(hotkey: String, tooltip: String, icon_path: String) -> Button:
+func _create_circular_medallion(hotkey: String, tooltip: String, tex_path: String, sz: int) -> Button:
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(60, 60)
+	btn.custom_minimum_size = Vector2(sz, sz)
 	btn.tooltip_text = tooltip
-	btn.add_theme_stylebox_override("normal", _make_flat_box(Color(0.04, 0.04, 0.07, 0.95), Color.TRANSPARENT, 0, 4))
-	btn.add_theme_stylebox_override("hover", _make_flat_box(Color(0.18, 0.14, 0.08, 0.98), COL_GOLD_BRIGHT, 2, 4))
-	btn.add_theme_stylebox_override("pressed", _make_flat_box(Color(0.30, 0.24, 0.12, 1.0), COL_GOLD_BRIGHT, 2, 4))
+	btn.add_theme_stylebox_override("normal", _make_circle_box(Color(0, 0, 0, 0), Color.TRANSPARENT, 0))
+	btn.add_theme_stylebox_override("hover", _make_circle_box(Color(1, 0.92, 0.65, 0.14), COL_GOLD_BRIGHT, 2))
+	btn.add_theme_stylebox_override("pressed", _make_circle_box(Color(1, 0.85, 0.40, 0.25), COL_GOLD_BRIGHT, 2))
 
-	# Icone pintado interno
 	var icon := TextureRect.new()
 	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
-	icon.offset_left = 5; icon.offset_top = 5; icon.offset_right = -5; icon.offset_bottom = -5
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if ResourceLoader.exists(icon_path):
-		icon.texture = load(icon_path)
+	if ResourceLoader.exists(tex_path):
+		icon.texture = load(tex_path)
 	btn.add_child(icon)
 
-	# Moldura metalica dourada pintada sobreposta!
-	if _skill_frame_tex != null:
-		var frame := TextureRect.new()
-		frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-		frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		frame.stretch_mode = TextureRect.STRETCH_SCALE
-		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.texture = _skill_frame_tex
-		btn.add_child(frame)
-
-	# Overlay de Cooldown
-	var cd_ov := ColorRect.new()
-	cd_ov.set_anchors_preset(Control.PRESET_FULL_RECT)
-	cd_ov.offset_left = 4; cd_ov.offset_top = 4; cd_ov.offset_right = -4; cd_ov.offset_bottom = -4
-	cd_ov.color = Color(0.03, 0.03, 0.06, 0.74)
-	cd_ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cd_ov.visible = false
-	btn.add_child(cd_ov)
+	# Mascara circular escura de Cooldown
+	var cd_panel := Panel.new()
+	cd_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cd_panel.offset_left = 3; cd_panel.offset_top = 3; cd_panel.offset_right = -3; cd_panel.offset_bottom = -3
+	cd_panel.add_theme_stylebox_override("panel", _make_circle_box(Color(0.03, 0.04, 0.07, 0.72), Color.TRANSPARENT, 0))
+	cd_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cd_panel.visible = false
+	btn.add_child(cd_panel)
 
 	var cd_lbl := Label.new()
 	cd_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cd_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	cd_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_shadow_label(cd_lbl, 16, COL_GOLD_BRIGHT)
+	_style_clean_label(cd_lbl, 16, Color.WHITE)
 	btn.add_child(cd_lbl)
 
-	# Tecla de atalho no canto superior esquerdo
+	# Pilula discreta da tecla na base do medalhao (igual ao "AUTO" do Avatara!)
 	var hk := Label.new()
 	hk.text = hotkey
-	hk.position = Vector2(7, 4)
+	hk.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hk.offset_left = -14; hk.offset_right = 14
+	hk.offset_top = -14; hk.offset_bottom = 4
+	hk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_shadow_label(hk, 11, COL_GOLD_BRIGHT)
+	_style_clean_label(hk, 11, COL_GOLD_BRIGHT)
 	btn.add_child(hk)
 
-	btn.set_meta("cd_overlay", cd_ov)
+	btn.set_meta("cd_panel", cd_panel)
 	btn.set_meta("cd_label", cd_lbl)
 	return btn
 
 
 # =============================================================================
-# 7. MODAIS CLICAVEIS [C] AVATAR / [I] FORJA / [M] MERCADO
+# 7. BARRA INFERIOR ULTRA-FINA (EXP + ACO SOMBRIO + ARMA)
+# =============================================================================
+
+func _build_bottom_status_strip() -> void:
+	var strip := PanelContainer.new()
+	strip.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	strip.offset_top = -24
+	strip.offset_bottom = -4
+	var st := _make_glass_box(Color(0.03, 0.04, 0.06, 0.62), Color.TRANSPARENT, 0, 0)
+	st.content_margin_left = 18; st.content_margin_right = 18; st.content_margin_top = 1; st.content_margin_bottom = 1
+	strip.add_theme_stylebox_override("panel", st)
+	add_child(strip)
+
+	var h := HBoxContainer.new()
+	strip.add_child(h)
+
+	_status_left_lbl = Label.new()
+	_status_left_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_clean_label(_status_left_lbl, 11, COL_MUTED)
+	h.add_child(_status_left_lbl)
+
+	_status_right_lbl = Label.new()
+	_status_right_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_style_clean_label(_status_right_lbl, 11, COL_MUTED)
+	h.add_child(_status_right_lbl)
+
+	# Linha dourada ultra-fina de EXP na borda inferior (4px)
+	_xp_bar = _make_slim_bar(Color(0.92, 0.74, 0.26), Color(0.04, 0.05, 0.07, 0.90), 4)
+	_xp_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_xp_bar.offset_top = -4
+	_xp_bar.offset_bottom = 0
+	_xp_bar.max_value = 100.0
+	_xp_bar.value = 34.0
+	add_child(_xp_bar)
+
+
+# =============================================================================
+# 8. MODAIS CLEAN [C] / [I] / [M]
 # =============================================================================
 
 func _build_modal_system() -> void:
 	_modal_backdrop = ColorRect.new()
 	_modal_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_modal_backdrop.color = Color(0.01, 0.02, 0.04, 0.68)
+	_modal_backdrop.color = Color(0.01, 0.02, 0.04, 0.58)
 	_modal_backdrop.visible = false
 	add_child(_modal_backdrop)
 
@@ -803,8 +847,8 @@ func _build_modal_system() -> void:
 	_modal_backdrop.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(640, 440)
-	panel.add_theme_stylebox_override("panel", _make_ornate_panel_style(22, 18))
+	panel.custom_minimum_size = Vector2(620, 420)
+	panel.add_theme_stylebox_override("panel", _make_glass_box(Color(0.06, 0.07, 0.11, 0.92), Color(0.88, 0.74, 0.38, 0.65), 1, 8))
 	center.add_child(panel)
 
 	var v := VBoxContainer.new()
@@ -816,10 +860,10 @@ func _build_modal_system() -> void:
 
 	_modal_title_lbl = Label.new()
 	_modal_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_shadow_label(_modal_title_lbl, 18, COL_GOLD_BRIGHT)
+	_style_clean_label(_modal_title_lbl, 17, COL_GOLD_BRIGHT)
 	header.add_child(_modal_title_lbl)
 
-	var close_btn := _make_styled_button("X", Vector2(34, 30))
+	var close_btn := _make_ghost_button("X", Vector2(32, 28))
 	close_btn.pressed.connect(close_modal)
 	header.add_child(close_btn)
 
@@ -847,16 +891,16 @@ func _rebuild_modal_body() -> void:
 		]
 		for r in rows:
 			var card := PanelContainer.new()
-			card.add_theme_stylebox_override("panel", _make_flat_box(Color(0.07, 0.08, 0.14, 0.92), Color(0.58, 0.46, 0.24), 1, 5))
+			card.add_theme_stylebox_override("panel", _make_glass_box(Color(0.08, 0.10, 0.15, 0.85), Color(1.0, 1.0, 1.0, 0.12), 1, 5))
 			var h := HBoxContainer.new()
 			card.add_child(h)
 			var txt_v := VBoxContainer.new()
 			txt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var t1 := Label.new(); t1.text = r[0]; _style_shadow_label(t1, 14, COL_GOLD_BRIGHT)
-			var t2 := Label.new(); t2.text = r[1]; _style_shadow_label(t2, 12, COL_MUTED)
+			var t1 := Label.new(); t1.text = r[0]; _style_clean_label(t1, 14, COL_GOLD_BRIGHT)
+			var t2 := Label.new(); t2.text = r[1]; _style_clean_label(t2, 12, COL_MUTED)
 			txt_v.add_child(t1); txt_v.add_child(t2)
 			h.add_child(txt_v)
-			var btn := _make_styled_button("ESCOLHER", Vector2(118, 36))
+			var btn := _make_ghost_button("ESCOLHER", Vector2(110, 34))
 			var cmd: String = r[2]
 			btn.pressed.connect(func(): slash_command_requested.emit(cmd))
 			h.add_child(btn)
@@ -864,19 +908,19 @@ func _rebuild_modal_body() -> void:
 
 	elif _active_modal == "FORGE":
 		var info := PanelContainer.new()
-		info.add_theme_stylebox_override("panel", _make_flat_box(Color(0.07, 0.08, 0.14, 0.92), COL_GOLD, 1, 5))
+		info.add_theme_stylebox_override("panel", _make_glass_box(Color(0.08, 0.10, 0.15, 0.85), Color(0.88, 0.74, 0.38, 0.4), 1, 5))
 		var iv := VBoxContainer.new()
-		var l1 := Label.new(); l1.text = "ARMA EQUIPADA: " + _equipped_text; _style_shadow_label(l1, 13, COL_GOLD_BRIGHT)
-		var l2 := Label.new(); l2.text = "MOCHILA: " + _stashed_text; _style_shadow_label(l2, 13, Color(0.68, 0.94, 1.0))
+		var l1 := Label.new(); l1.text = "ARMA EQUIPADA: " + _equipped_text; _style_clean_label(l1, 13, COL_GOLD_BRIGHT)
+		var l2 := Label.new(); l2.text = "MOCHILA: " + _stashed_text; _style_clean_label(l2, 13, Color(0.68, 0.94, 1.0))
 		iv.add_child(l1); iv.add_child(l2)
 		info.add_child(iv)
 		_modal_content.add_child(info)
 
 		var act_h := HBoxContainer.new()
 		act_h.add_theme_constant_override("separation", 10)
-		var b_forge := _make_styled_button("FORJAR ARMA (8 ACO)", Vector2(280, 42))
+		var b_forge := _make_ghost_button("FORJAR ARMA (8 ACO)", Vector2(280, 40))
 		b_forge.pressed.connect(func(): slash_command_requested.emit("/forjar"))
-		var b_equip := _make_styled_button("EQUIPAR DA MOCHILA", Vector2(280, 42))
+		var b_equip := _make_ghost_button("EQUIPAR DA MOCHILA", Vector2(280, 40))
 		b_equip.pressed.connect(func(): slash_command_requested.emit("/equipar"))
 		act_h.add_child(b_forge); act_h.add_child(b_equip)
 		_modal_content.add_child(act_h)
@@ -884,43 +928,43 @@ func _rebuild_modal_body() -> void:
 		var eff_lv: int = maxi(int(_last_prog.get("combat_level", 1)), int(_last_prog.get("mining_level", 1)))
 		var gate_lbl := Label.new()
 		gate_lbl.text = "Mercado liberado (Nv.%d >= Nv.%d)" % [eff_lv, _min_sell_level] if eff_lv >= _min_sell_level else "Venda no Mercado exige Nivel %d+ (Atual: %d)" % [_min_sell_level, eff_lv]
-		_style_shadow_label(gate_lbl, 12, Color(0.45, 1.0, 0.58) if eff_lv >= _min_sell_level else Color(1.0, 0.48, 0.36))
+		_style_clean_label(gate_lbl, 12, Color(0.45, 1.0, 0.58) if eff_lv >= _min_sell_level else Color(1.0, 0.48, 0.36))
 		_modal_content.add_child(gate_lbl)
 
 		var sell_h := HBoxContainer.new()
 		sell_h.add_theme_constant_override("separation", 8)
-		var b_minus := _make_styled_button("-5", Vector2(54, 38))
+		var b_minus := _make_ghost_button("-5", Vector2(52, 36))
 		b_minus.pressed.connect(func(): _sell_price = maxi(5, _sell_price - 5); _rebuild_modal_body())
-		var p_lbl := Label.new(); p_lbl.text = " %d ACO " % _sell_price; _style_shadow_label(p_lbl, 14, COL_GOLD_BRIGHT)
-		var b_plus := _make_styled_button("+5", Vector2(54, 38))
+		var p_lbl := Label.new(); p_lbl.text = " %d ACO " % _sell_price; _style_clean_label(p_lbl, 14, COL_GOLD_BRIGHT)
+		var b_plus := _make_ghost_button("+5", Vector2(52, 36))
 		b_plus.pressed.connect(func(): _sell_price = mini(500, _sell_price + 5); _rebuild_modal_body())
-		var b_sell := _make_styled_button("ANUNCIAR POR %d ACO" % _sell_price, Vector2(300, 38))
+		var b_sell := _make_ghost_button("ANUNCIAR POR %d ACO" % _sell_price, Vector2(280, 36))
 		b_sell.pressed.connect(func(): slash_command_requested.emit("/vender %d" % _sell_price))
 		sell_h.add_child(b_minus); sell_h.add_child(p_lbl); sell_h.add_child(b_plus); sell_h.add_child(b_sell)
 		_modal_content.add_child(sell_h)
 
 	elif _active_modal == "MARKET":
-		var ref_btn := _make_styled_button("ATUALIZAR ANUNCIOS", Vector2(200, 32))
+		var ref_btn := _make_ghost_button("ATUALIZAR ANUNCIOS", Vector2(190, 32))
 		ref_btn.pressed.connect(func(): slash_command_requested.emit("/mercado"))
 		_modal_content.add_child(ref_btn)
 
 		if _market_items.is_empty():
 			var empty := Label.new()
-			empty.text = "Nenhum item listado no momento.\nJogadores Nv.%d+ podem anunciar armas em [I] FORJA." % _min_sell_level
-			_style_shadow_label(empty, 13, COL_MUTED)
+			empty.text = "Nenhum item listado no momento.\nJogadores Nv.%d+ podem anunciar armas em [I] Forja." % _min_sell_level
+			_style_clean_label(empty, 13, COL_MUTED)
 			_modal_content.add_child(empty)
 		else:
 			for it in _market_items:
 				var row := PanelContainer.new()
-				row.add_theme_stylebox_override("panel", _make_flat_box(Color(0.07, 0.08, 0.14, 0.92), Color(0.55, 0.46, 0.25), 1, 5))
+				row.add_theme_stylebox_override("panel", _make_glass_box(Color(0.08, 0.10, 0.15, 0.85), Color(1.0, 1.0, 1.0, 0.12), 1, 5))
 				var h := HBoxContainer.new()
 				row.add_child(h)
 				var lbl := Label.new()
 				lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				lbl.text = "#%d [%s] %s (+%d ATK)  |  %d Aco  |  Vend: %s" % [it["id"], it["rarity"], it["name"], it["atk"], it["price"], it["seller"]]
-				_style_shadow_label(lbl, 12, COL_GOLD_BRIGHT)
+				_style_clean_label(lbl, 12, COL_GOLD_BRIGHT)
 				h.add_child(lbl)
-				var buy := _make_styled_button("COMPRAR", Vector2(110, 34))
+				var buy := _make_ghost_button("COMPRAR", Vector2(104, 32))
 				var lid: int = it["id"]
 				buy.pressed.connect(func(): slash_command_requested.emit("/comprar %d" % lid))
 				h.add_child(buy)
@@ -928,13 +972,13 @@ func _rebuild_modal_body() -> void:
 
 
 # =============================================================================
-# 8. TELA INICIAL DE CONEXAO (Estilo Dark-Fantasy Lineage / Avatara)
+# 9. TELA DE LOGIN CLEAN
 # =============================================================================
 
 func _build_login_overlay() -> void:
 	_login_overlay = ColorRect.new()
 	_login_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_login_overlay.color = Color(0.02, 0.03, 0.06, 0.62)
+	_login_overlay.color = Color(0.02, 0.03, 0.05, 0.56)
 	add_child(_login_overlay)
 
 	var center := CenterContainer.new()
@@ -942,8 +986,8 @@ func _build_login_overlay() -> void:
 	_login_overlay.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(440, 370)
-	panel.add_theme_stylebox_override("panel", _make_ornate_panel_style(26, 22))
+	panel.custom_minimum_size = Vector2(410, 340)
+	panel.add_theme_stylebox_override("panel", _make_glass_box(Color(0.05, 0.06, 0.10, 0.90), Color(0.88, 0.74, 0.38, 0.65), 1, 8))
 	center.add_child(panel)
 
 	var v := VBoxContainer.new()
@@ -953,26 +997,26 @@ func _build_login_overlay() -> void:
 	var title := Label.new()
 	title.text = "CHRONICLES OF DARKSTEEL"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_shadow_label(title, 22, COL_GOLD_BRIGHT)
+	_style_clean_label(title, 20, COL_GOLD_BRIGHT)
 	v.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "MMORPG 3D Autoritativo  •  Edicao Avatara / Lineage"
+	sub.text = "MMORPG 3D Autoritativo  •  Estilo Avatara / MIR4"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_style_shadow_label(sub, 12, COL_MUTED)
+	_style_clean_label(sub, 12, COL_MUTED)
 	v.add_child(sub)
 
 	_name_edit = LineEdit.new()
 	_name_edit.text = "Paladino"
-	_name_edit.placeholder_text = "Nome do seu Personagem"
+	_name_edit.placeholder_text = "Nome do Personagem"
 	v.add_child(_name_edit)
 
 	_host_edit = LineEdit.new()
 	_host_edit.text = "127.0.0.1:7777"
-	_host_edit.placeholder_text = "Servidor (ex: 127.0.0.1:7777)"
+	_host_edit.placeholder_text = "Servidor (127.0.0.1:7777)"
 	v.add_child(_host_edit)
 
-	var btn_enter := _make_styled_button("ENTRAR NO MUNDO (ONLINE)", Vector2(0, 44))
+	var btn_enter := _make_ghost_button("ENTRAR NO MUNDO (ONLINE)", Vector2(0, 42))
 	btn_enter.pressed.connect(func():
 		var parts := _host_edit.text.strip_edges().split(":")
 		var h: String = parts[0] if parts.size() >= 1 and not parts[0].is_empty() else "127.0.0.1"
@@ -982,7 +1026,7 @@ func _build_login_overlay() -> void:
 	)
 	v.add_child(btn_enter)
 
-	var btn_off := _make_styled_button("PREVIEW OFFLINE (TESTAR SKILLS & MAPA)", Vector2(0, 38))
+	var btn_off := _make_ghost_button("PREVIEW OFFLINE (TESTAR SKILLS & MAPA)", Vector2(0, 36))
 	btn_off.pressed.connect(func():
 		hide_login_overlay()
 		offline_requested.emit(_name_edit.text.strip_edges())
@@ -990,15 +1034,15 @@ func _build_login_overlay() -> void:
 	v.add_child(btn_off)
 
 	_login_status_lbl = Label.new()
-	_login_status_lbl.text = "Dica: inicie .\\gradlew.bat :mmo-server:run para jogar online."
+	_login_status_lbl.text = "Inicie .\\gradlew.bat :mmo-server:run para jogar online."
 	_login_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_login_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_style_shadow_label(_login_status_lbl, 11, COL_MUTED)
+	_style_clean_label(_login_status_lbl, 11, COL_MUTED)
 	v.add_child(_login_status_lbl)
 
 
 # =============================================================================
-# PARSERS DE RESPOSTAS DO SERVIDOR JAVA
+# PARSERS
 # =============================================================================
 
 func _parse_class_message(msg: String) -> void:
