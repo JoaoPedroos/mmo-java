@@ -111,6 +111,14 @@ func _wire_network_signals() -> void:
 			hud.trigger_skill_cd(skill_id)
 		elif _entities.has(atk_id):
 			_entities[atk_id].trigger_skill_animation(clampi(skill_id, 0, 5))
+		var atk_name: String = str(_entities[atk_id].display_name) if _entities.has(atk_id) else "Entidade"
+		var tgt_name: String = str(_entities[tgt_id].display_name) if _entities.has(tgt_id) else "Alvo"
+		if dmg <= 0:
+			if _entities.has(tgt_id):
+				var tgt_miss: EntityVisual = _entities[tgt_id]
+				tgt_miss.spawn_floating_damage("ESQUIVA!", Color(0.68, 0.90, 1.0), false)
+			hud.push_chat_or_system("Combate", "%s -> %s ESQUIVA!" % [atk_name, tgt_name])
+			return
 		if _entities.has(tgt_id):
 			var tgt: EntityVisual = _entities[tgt_id]
 			var is_skill := skill_id > 0
@@ -118,8 +126,6 @@ func _wire_network_signals() -> void:
 			tgt.trigger_hit_recoil()
 			tgt.spawn_floating_damage(("CRIT %d" % dmg) if is_skill else ("-%d" % dmg), col, is_skill)
 			tgt.spawn_vfx_burst(Color(0.70, 0.44, 1.0) if is_skill else Color(1.0, 0.82, 0.30), 1.25 if is_skill else 0.85)
-		var atk_name: String = str(_entities[atk_id].display_name) if _entities.has(atk_id) else "Entidade"
-		var tgt_name: String = str(_entities[tgt_id].display_name) if _entities.has(tgt_id) else "Alvo"
 		hud.push_chat_or_system("Combate", "%s -> %s -%d HP (%d)" % [atk_name, tgt_name, dmg, rem_hp])
 	)
 	net.chat_message_received.connect(func(sender: String, msg: String):

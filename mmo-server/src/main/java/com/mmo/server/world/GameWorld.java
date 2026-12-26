@@ -296,6 +296,33 @@ public final class GameWorld {
         return Math.max(1, Math.round(raw * (1.0f + player.playerClass().damageBonusMultiplier())));
     }
 
+    public CombatStats computePlayerCombatStats(PlayerEntity player) {
+        WorldConfig.PlayerDefaults defaults = config.playerDefaults();
+        int levelBonus = Math.max(0, player.combatLevel() - 1);
+        int attack = computePlayerTotalAttackDamage(player);
+        int defense = defaults.defense() + (levelBonus * 12) + player.playerClass().bonusDefense();
+        int accuracy = defaults.accuracy()
+                + (levelBonus * 110)
+                + (player.weaponRefineLevel() * 65)
+                + (player.equippedForgedBonusAttack() * 4)
+                + player.playerClass().bonusAccuracy();
+        int evasion = defaults.evasion() + (levelBonus * 95) + player.playerClass().bonusEvasion();
+        float critRate = defaults.critRate() + (levelBonus * 0.01f) + player.playerClass().bonusCritRate();
+        return new CombatStats(attack, defense, accuracy, evasion, critRate, CombatStats.DEFAULT_CRIT_MULTIPLIER);
+    }
+
+    public CombatStats computeMobCombatStats(MobEntity mob) {
+        MobTemplateConfig t = mob.template();
+        return new CombatStats(
+                t.attackDamage(),
+                t.defense(),
+                t.accuracy(),
+                t.evasion(),
+                t.critRate(),
+                CombatStats.DEFAULT_CRIT_MULTIPLIER
+        );
+    }
+
     public static int refineBonusDamage(int refineLevel) {
         return switch (Math.max(0, refineLevel)) {
             case 0 -> 0;
@@ -520,7 +547,11 @@ public final class GameWorld {
                     player,
                     "[COMANDOS] /classe <guerreiro|minerador|ferreiro|lendario> | /forjar | /equipar | /vender <preco> | /mercado | /comprar <id> | /status"
             );
-            case "/status", "/mochila" -> sendBackpackStatus(player);
+            case "/status" -> {
+                sendCombatStatus(player);
+                sendBackpackStatus(player);
+            }
+            case "/mochila", "/bolsa" -> sendBackpackStatus(player);
             case "/classe", "/class" -> handleClassCommand(player, parts.length >= 2 ? parts[1] : null);
             case "/forjar", "/forge" -> handleForgeWeaponCommand(player);
             case "/equipar", "/equip" -> handleEquipWeaponCommand(player);
@@ -529,6 +560,20 @@ public final class GameWorld {
             case "/comprar", "/buy" -> handleMarketBuyCommand(player, parts.length >= 2 ? parts[1] : null);
             default -> sendSystemMessage(player, "Comando desconhecido: " + cmd + ". Use /ajuda");
         }
+    }
+
+    private void sendCombatStatus(PlayerEntity player) {
+        CombatStats st = computePlayerCombatStats(player);
+        int critPct = Math.round(st.critRate() * 100.0f);
+        sendSystemMessage(
+                player,
+                "[STATUS] Classe:" + player.playerClass().displayName()
+                        + " | ATK:" + st.attack()
+                        + " | DEF:" + st.defense()
+                        + " | ACC:" + st.accuracy()
+                        + " | EVA:" + st.evasion()
+                        + " | CRIT:" + critPct + "%"
+        );
     }
 
     private void sendBackpackStatus(PlayerEntity player) {
@@ -867,10 +912,26 @@ public final class GameWorld {
 
         attacker.setSkillCooldownTicks(skill.skillId(), msToTicks(skill.cooldownMs()));
 
-        int totalBaseDamage = computePlayerTotalAttackDamage(attacker);
-        int damage = Math.max(1, Math.round(totalBaseDamage * skill.damageMultiplier()));
-        int remainingHp = Math.max(0, target.hp() - damage);
-        target.setHp(remainingHp);
+        CombatStats attackerStats = computePlayerCombatStats(attacker);
+        CombatStats targetStats = computeMobCombatStats(target);
+        CombatResolver.Outcome outcome = CombatResolver.resolve(
+                attackerStats,
+                targetStats,
+                skill.damageMultiplier(),
+                random
+        );
+
+        int damage = outcome.damage();
+        int remainingHp = outcome.hit() ? Math.max(0, target.hp() - damage) : target.hp();
+        if (outcome.hit()) {
+            target.setHp(remainingHp);
+        } else {
+            sendSystemMessage(
+                    attacker,
+                    "[COMBATE] ESQUIVA! " + target.name() + " desviou (ACC "
+                            + attackerStats.accuracy() + " vs EVA " + targetStats.evasion() + ")"
+            );
+        }
 
         broadcast(new Packet.CombatHit(
                 attacker.entityId(),
@@ -879,7 +940,9 @@ public final class GameWorld {
                 damage,
                 remainingHp
         ));
-        broadcast(new Packet.EntityVitals(target.entityId(), remainingHp, target.maxHp()));
+        if (outcome.hit()) {
+            broadcast(new Packet.EntityVitals(target.entityId(), remainingHp, target.maxHp()));
+        }
 
         if (remainingHp <= 0) {
             enterDeadState(target);
@@ -1450,10 +1513,15 @@ public final class GameWorld {
 
         mob.setYaw((float) Math.atan2(dx, dz));
         if (mob.attackCooldownTicks() <= 0) {
-            int damage = template.attackDamage();
-            int remainingHp = Math.max(0, target.hp() - damage);
-            target.setHp(remainingHp);
-            target.markDamaged();
+            CombatStats mobStats = computeMobCombatStats(mob);
+            CombatStats playerStats = computePlayerCombatStats(target);
+            CombatResolver.Outcome outcome = CombatResolver.resolve(mobStats, playerStats, 1.0f, random);
+            int damage = outcome.damage();
+            int remainingHp = outcome.hit() ? Math.max(0, target.hp() - damage) : target.hp();
+            if (outcome.hit()) {
+                target.setHp(remainingHp);
+                target.markDamaged();
+            }
             mob.setAttackCooldownTicks(msToTicks(template.attackCooldownMs()));
 
             broadcast(new Packet.CombatHit(
@@ -1463,7 +1531,9 @@ public final class GameWorld {
                     damage,
                     remainingHp
             ));
-            broadcast(new Packet.EntityVitals(target.entityId(), remainingHp, target.maxHp()));
+            if (outcome.hit()) {
+                broadcast(new Packet.EntityVitals(target.entityId(), remainingHp, target.maxHp()));
+            }
 
             if (remainingHp <= 0) {
                 respawnPlayerAtStarterPlaza(target);

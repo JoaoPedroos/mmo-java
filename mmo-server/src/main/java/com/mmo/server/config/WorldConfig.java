@@ -120,7 +120,11 @@ public record WorldConfig(
             int attackDamage,
             int attackCooldownMs,
             PositionConfig spawnPoint,
-            boolean sealable
+            boolean sealable,
+            Integer defense,
+            Integer accuracy,
+            Integer evasion,
+            Float critRate
     ) {
         public PlayerDefaults {
             if (entityType != EntityType.PLAYER) {
@@ -143,6 +147,10 @@ public record WorldConfig(
             if (spawnPoint == null) {
                 throw new IllegalArgumentException("playerDefaults.spawnPoint obrigatorio");
             }
+            defense = defense == null ? 0 : Math.max(0, defense);
+            accuracy = accuracy == null ? 1050 : Math.max(0, accuracy);
+            evasion = evasion == null ? 650 : Math.max(0, evasion);
+            critRate = critRate == null ? 0.08f : Math.max(0.0f, Math.min(1.0f, critRate));
         }
     }
 
@@ -168,7 +176,11 @@ public record WorldConfig(
             int attackDamage,
             int attackCooldownMs,
             int respawnSeconds,
-            boolean sealable
+            boolean sealable,
+            Integer defense,
+            Integer accuracy,
+            Integer evasion,
+            Float critRate
     ) {
         public MobTemplateConfig {
             if (templateId == null || templateId.isBlank()) {
@@ -197,6 +209,10 @@ public record WorldConfig(
             if (attackDamage < 0 || attackCooldownMs <= 0 || respawnSeconds <= 0) {
                 throw new IllegalArgumentException("Parametros de combate/respawn invalidos");
             }
+            defense = defense == null ? (boss ? 20 : 0) : Math.max(0, defense);
+            accuracy = accuracy == null ? (boss ? 1350 : 1050) : Math.max(0, accuracy);
+            evasion = evasion == null ? (boss ? 1150 : 600) : Math.max(0, evasion);
+            critRate = critRate == null ? (boss ? 0.14f : 0.05f) : Math.max(0.0f, Math.min(1.0f, critRate));
         }
     }
 

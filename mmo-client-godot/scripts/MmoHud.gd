@@ -96,6 +96,7 @@ var _login_status_lbl: Label
 
 # Estado
 var _current_class: String = "GUERREIRO"
+var _status_summary: String = "ATK:25 | DEF:25 | ACC:1130 | EVA:710 | CRIT:11%"
 var _equipped_text: String = "Espada Runica +0"
 var _stashed_text: String = "Nenhuma"
 var _min_sell_level: int = 2
@@ -233,9 +234,13 @@ func trigger_skill_cd(skill_id: int) -> void:
 
 
 func push_chat_or_system(sender: String, message: String) -> void:
+	if message.contains("[STATUS]"):
+		_status_summary = message.replace("[STATUS]", "").strip_edges()
+		if _active_modal == "CLASSES":
+			_rebuild_modal_body()
 	if message.contains("[CLASSE]"):
 		_parse_class_message(message)
-	if message.contains("[BOLSA]"):
+	if message.contains("[BOLSA]") or message.contains("[MOCHILA]"):
 		_parse_bag_message(message)
 	if message.contains("[MERCADO]"):
 		if message.contains("Anuncios ativos") or message.contains("vazio"):
@@ -275,7 +280,8 @@ func toggle_modal(which: String) -> void:
 	_active_modal = which
 	_modal_backdrop.visible = true
 	if which == "CLASSES":
-		_modal_title_lbl.text = "AVATAR & CLASSES"
+		_modal_title_lbl.text = "AVATAR, STATUS & CLASSES"
+		slash_command_requested.emit("/status")
 		slash_command_requested.emit("/classe")
 	elif which == "FORGE":
 		_modal_title_lbl.text = "FORJA & INVENTARIO"
@@ -882,6 +888,15 @@ func _rebuild_modal_body() -> void:
 		ch.queue_free()
 
 	if _active_modal == "CLASSES":
+		var st_panel := PanelContainer.new()
+		st_panel.add_theme_stylebox_override("panel", _make_glass_box(Color(0.08, 0.10, 0.16, 0.90), Color(0.88, 0.74, 0.38, 0.45), 1, 5))
+		var st_lbl := Label.new()
+		st_lbl.text = "STATUS BASE:  " + _status_summary
+		st_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_style_clean_label(st_lbl, 13, Color(0.55, 0.95, 1.0))
+		st_panel.add_child(st_lbl)
+		_modal_content.add_child(st_panel)
+
 		var rows := [
 			["GUERREIRO", "Espada Runica e armadura pesada de linha de frente.", "/classe guerreiro"],
 			["ARCANISTA", "Cajado Arcano e magias de area de alto impacto.", "/classe arcanista"],

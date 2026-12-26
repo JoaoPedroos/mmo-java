@@ -442,14 +442,16 @@ class GameWorldTest {
         assertTrue(world.findWorldObjectsByRole(GameWorld.ROLE_BOSS_CHEST).isEmpty());
 
         // 2. Abate do World Boss Rei Goblin faz spawn do Bau do World Boss no chao
-        for (int w = 0; w < world.playerAttackCooldownTicks(); w++) {
-            world.tick();
-        }
         boss.setHp(10);
         player.setPosition(boss.x(), 0.0f, boss.z() + 1.8f, 0.0f);
         sender.sent.clear();
-        world.enqueue(new ServerCommand.Attack(sessionId, bossId, (short) 0));
-        world.tick();
+        for (int attempt = 0; attempt < 10 && boss.hp() > 0; attempt++) {
+            for (int w = 0; w < world.playerAttackCooldownTicks(); w++) {
+                world.tick();
+            }
+            world.enqueue(new ServerCommand.Attack(sessionId, bossId, (short) 0));
+            world.tick();
+        }
 
         List<WorldObjectEntity> chests = world.findWorldObjectsByRole(GameWorld.ROLE_BOSS_CHEST);
         assertEquals(1, chests.size(), "Abate do World Boss deve criar exatamente 1 Bau no chao");

@@ -1,12 +1,11 @@
 # Quadro da Sprint - mmo-java
 
 ## Sprint Ativa
-- **Sprint:** Sprint 15 - HUD Clean Estilo Avatara + MIR4 (Medalhoes Circulares de Skills no Centro, Minimapa Quadrado ao Vivo, Chat Transparente e CRITs Pop-Up) — **CONCLUIDA / PRONTA PARA TESTE**
-- **Objetivo:** Alinhar 100% da interface com as referencias visuais de **Avatara** e **MIR4**:
-  - Topo esquerdo ultra-limpo (`Nv.`, `⚔ CP`, `Zona Segura/Combate`, barras finas de HP/MP e card de Missao translucido sem molduras pesadas).
-  - Topo direito minimalista + **Minimapa quadrado ao vivo** estilo Avatara (Zona Segura, Mina, Arena do Boss, entidades e seta direcional do jogador).
-  - **Medalhoes circulares de skills `[1..6]` + Pocao `[Q]` + orbe `AUTO [B]`** flutuando limpos no centro inferior com aneis metalicos finos e cooldown circular.
-  - Chat transparente flutuante no canto inferior esquerdo, barra ultra-fina de EXP/status na base, anel luminoso clean sob o heroi e numeros **`CRIT`** com pop-up estilo MIR4.
+- **Sprint:** Sprint 16 - Sistema de Status Base RPG Autoritativo (ATK, DEF, ACC vs EVA e CRIT) para Personagens e Monstros — **CONCLUIDA / PRONTA PARA TESTE**
+- **Objetivo:** Estabelecer os atributos base de combate RPG 100% autoritativos no `mmo-server` para jogadores e monstros (`data/entities.json`, `CombatStats`, `CombatResolver`):
+  - **Precisao (`ACC`) vs Evasao (`EVA`):** regra rigida onde `ACC <= 50% EVA` (ex.: `ACC 1000` vs `EVA 2000`) resulta em **0% de acerto (`ESQUIVA!` garantida)**; escala linearmente ate 85% em `ACC == EVA` e ate 100% em `ACC >= 1.5x EVA`.
+  - **Defesa (`DEF`) e Critico (`CRIT`):** mitigacao proporcional `100 / (100 + DEF)` e multiplicador critico autoritativo (`1.75x`), escalando com nivel de Maestria, classe (`PlayerClass`), refino (`+N`) e armas forjadas.
+  - **Feedback no Cliente Godot 4:** pop-up flutuante **`ESQUIVA!`** quando `damage == 0`, comando `/status` com todos os atributos e painel de `STATUS BASE` dentro do modal `[C]`.
 
 ## Historico de Sprints Concluidas
 - **[Sprint 1 & 2]** Monorepo Gradle, `mmo-shared` inicial e `mmo-client` OpenGL 3.3 com camera orbital concluidos.
@@ -23,4 +22,5 @@
 - **[Sprint 12 - APROVADA]** Edicao AVATARA no cliente LWJGL + classe `Arcanista` no servidor autoritativo (111/111 testes, commit `676b082`).
 - **[Sprint 13 - APROVADA]** Nova base do cliente 3D em **Godot 4** (`mmo-client-godot/`) estilo Lineage 2 / Shaiya / Avatara conectado diretamente ao `mmo-server` Java (commits `ec1cb7e`..`294fea7`).
 - **[Sprint 14 - APROVADA]** Heroi 3D esculpido Avatara + Rei Goblin com coroa/aura, 6 skills livres (Free-Cast) com animacoes/VFX 3D + camera shake e HUD ornamentada (commit `0e9de35`).
-- **[Sprint 15 - CONCLUIDA]** HUD Clean estilo Avatara + MIR4 com medalhoes circulares de skills no centro, Minimapa quadrado ao vivo, chat transparente e pop-ups `CRIT` (111/111 testes Gradle verdes).
+- **[Sprint 15 - APROVADA]** HUD Clean estilo Avatara + MIR4 com medalhoes circulares de skills no centro, Minimapa quadrado ao vivo, chat transparente e pop-ups `CRIT` (commits `5b4d3ab`..`1992a57`).
+- **[Sprint 16 - CONCLUIDA]** Status base RPG autoritativos (`ATK`, `DEF`, `ACC` vs `EVA`, `CRIT`) em personagens e monstros (`CombatStats`, `CombatResolver`), `ESQUIVA!` garantida para `ACC <= 50% EVA`, `/status` e painel de atributos no Godot 4 (115/115 testes Gradle verdes).
