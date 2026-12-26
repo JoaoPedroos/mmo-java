@@ -105,12 +105,13 @@ func _wire_network_signals() -> void:
 	net.combat_hit_received.connect(func(atk_id: String, tgt_id: String, skill_id: int, dmg: int, rem_hp: int):
 		if atk_id == _local_player_id:
 			hud.trigger_skill_cd(skill_id)
-		if _entities.has(atk_id):
-			_entities[atk_id].trigger_attack_animation()
+		elif _entities.has(atk_id):
+			_entities[atk_id].trigger_skill_animation(clampi(skill_id, 0, 5))
 		if _entities.has(tgt_id):
 			var tgt: EntityVisual = _entities[tgt_id]
 			var is_skill := skill_id > 0
 			var col := Color(1.0, 0.28, 0.26) if tgt.is_local_player else (Color(1.0, 0.86, 0.24) if is_skill else Color.WHITE)
+			tgt.trigger_hit_recoil()
 			tgt.spawn_floating_damage("-%d%s" % [dmg, "!" if is_skill else ""], col)
 			tgt.spawn_vfx_burst(Color(0.70, 0.44, 1.0) if is_skill else Color(1.0, 0.82, 0.30), 1.25 if is_skill else 0.85)
 		var atk_name: String = str(_entities[atk_id].display_name) if _entities.has(atk_id) else "Entidade"
@@ -174,6 +175,8 @@ func _spawn_or_update_entity(eid: String, etype: int, ename: String, pos: Vector
 		return
 	var vis := EntityVisual.new()
 	vis.setup(eid, etype, ename, eid == _local_player_id, pos, yaw)
+	if eid == _local_player_id:
+		vis.camera_shake_requested.connect(cam_rig.shake)
 	add_child(vis)
 	_entities[eid] = vis
 
@@ -351,26 +354,41 @@ func _try_cast_skill_slot(slot_idx: int) -> void:
 	var local: EntityVisual = _entities.get(_local_player_id, null)
 	if local == null:
 		return
-	var skills: Array = _last_prog.get("skills", [0])
-	var skill_id := 0
-	if slot_idx > 0:
-		if slot_idx >= skills.size():
-			return
-		skill_id = int(skills[slot_idx])
-
-	if _offline_mode:
-		local.trigger_attack_animation()
-		local.spawn_vfx_burst(Color(1.0, 0.84, 0.28) if skill_id == 0 else Color(0.65, 0.42, 1.0), 1.1)
+	var clamped_slot: int = clampi(slot_idx, 0, 5)
+	if hud.is_skill_on_cooldown(clamped_slot):
 		return
 
+	# Vira para o alvo se houver um monstro selecionado/proximo
 	var target: EntityVisual = _entities.get(_selected_target_id, null)
-	if target == null or target.entity_type != MmoNetClient.TYPE_MONSTER or target.position.distance_to(local.position) > 4.5:
-		target = _find_nearest_by_type(local.position, MmoNetClient.TYPE_MONSTER, 4.5)
+	if target == null or target.entity_type != MmoNetClient.TYPE_MONSTER or target.position.distance_to(local.position) > 6.5:
+		target = _find_nearest_by_type(local.position, MmoNetClient.TYPE_MONSTER, 6.5)
 	if target != null:
-		net.send_attack_request(target.entity_id, skill_id)
+		var look_d := Vector3(target.position.x - local.position.x, 0.0, target.position.z - local.position.z)
+		if look_d.length() > 0.05:
+			local.target_yaw = atan2(look_d.x, look_d.z)
+
+	# Dispara animacao 3D + VFX da skill A QUALQUER MOMENTO (mesmo sem Goblin por perto!)
+	local.trigger_skill_animation(clamped_slot)
+	hud.trigger_skill_cd(clamped_slot)
+
+	if _offline_mode:
+		if target != null and target.position.distance_to(local.position) <= 5.5:
+			var dmg_preview: int = 24 + clamped_slot * 18
+			target.trigger_hit_recoil()
+			target.spawn_floating_damage("-%d%s" % [dmg_preview, "!" if clamped_slot > 0 else ""], Color(1.0, 0.86, 0.24) if clamped_slot > 0 else Color.WHITE)
+		return
+
+	# Se estiver online e houver monstro ao alcance, envia o ataque autoritativo ao mmo-server
+	if target != null and target.position.distance_to(local.position) <= 5.0 and net.is_server_connected():
+		var skills: Array = _last_prog.get("skills", [0])
+		var server_skill_id: int = int(skills[clamped_slot]) if clamped_slot < skills.size() else 0
+		net.send_attack_request(target.entity_id, server_skill_id)
 
 
 func _try_use_heal() -> void:
+	var local: EntityVisual = _entities.get(_local_player_id, null)
+	if local != null:
+		local.trigger_skill_animation(-1)
 	if net.is_server_connected() and not _local_player_id.is_empty():
 		net.send_interact_request(_local_player_id)
 

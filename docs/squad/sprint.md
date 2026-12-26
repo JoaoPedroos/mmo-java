@@ -1,13 +1,11 @@
 # Quadro da Sprint - mmo-java
 
 ## Sprint Ativa
-- **Sprint:** Sprint 13 - Base do Cliente 3D em Godot 4 (Estilo Lineage 2 / Shaiya / Avatara conectado ao `mmo-server` Java) — **CONCLUIDA / PRONTA PARA TESTE**
-- **Objetivo:** Criar a nova base visual do cliente 3D em **Godot 4** (`mmo-client-godot/`) mantendo 100% do servidor autoritativo Java 21 + Netty (`mmo-server`) e o protocolo binario (`mmo-shared`) intactos:
-  - Cliente TCP binario byte-a-byte compativel (`MmoNetClient.gd`, todos os 12 opcodes `0x01`..`0x24`).
-  - Mundo 3D medieval com iluminacao PBR real, sombras suaves, ACES Filmic, Bloom/Glow, neblina de horizonte, terreno esculpido, forja com fogo/brasas (`GPUParticles3D`), mina de Aco Sombrio com cristais luminosos e Arena das Ruinas com braseiros.
-  - Sistema de personagens com proporcao humana realista (1.82m) pronto para modelos **Mixamo `.glb` com `AnimationPlayer`** (auto-carregamento + animacoes Idle/Run/Attack + `goblin_scout.glb` e `boss_chest_gold.glb`).
-  - Camera 3 modos (`LINEAGE_3D`, `AVATARA_25D`, `TACTICAL_TOP`), Click-to-Move, Target Lock, Auto-Combate `[B]`, Skills `[1..6]` e Cura `[Q]`.
-  - HUD MMORPG classica Dark-Gold com fontes nitidas, retrato e 7 icones de skills/pocao pintados, chat `[Enter]`, tracker de missao e modais `[C]`/`[I]`/`[M]`.
+- **Sprint:** Sprint 14 - Personagens 3D Avatara, Animacoes & VFX das 6 Skills (Free-Cast) e HUD AAA Ornamentada — **CONCLUIDA / PRONTA PARA TESTE**
+- **Objetivo:** Elevar o design visual e o combate do cliente Godot 4 (`mmo-client-godot/`) para o padrao **Avatara / Lineage 2 / MIR4**:
+  - **Heroi 3D esculpido estilo Avatara** (`EntityVisual.gd`): armadura completa em camadas, ombreiras com espinhos dourados, peitoral V-taper com gema runica, elmo com visor luminoso e asas, capa articulada no vento, Montante Runica / Cajado Arcano / Martelo de Guerra, mais coroa dourada e aura rubra pulsante no **Rei Goblin**.
+  - **Skills livres a qualquer momento (Free-Cast)** em `MainGame.gd` + **animacoes e VFX 3D dedicados para cada uma das 6 skills (`[1..6]`) e Cura (`[Q]`)**: Golpe Runico, Corte Giratorio 360, Salto Quebra-Terra Flamejante, Lamina Sombria Dupla, Tempestade Arcana, Juizo Mitico Celestial e Aura Esmeralda + camera shake em `MmoCameraRig.gd`.
+  - **HUD MMORPG AAA Dark-Gold** (`MmoHud.gd`): molduras metalicas pintadas (`portrait_frame.png`, `skill_slot_frame.png`, `ornate_panel_9slice.png`), retrato circular alado com nivel, barras polidas de HP/MP/XP e hotbar ornamentada clicavel.
 
 ## Historico de Sprints Concluidas
 - **[Sprint 1 & 2]** Monorepo Gradle, `mmo-shared` inicial e `mmo-client` OpenGL 3.3 com camera orbital concluidos.
@@ -22,4 +20,5 @@
 - **[Sprint 10 - APROVADA]** Chat in-game `[Enter]`, Classes evoluiveis (`Guerreiro`, `Minerador`, `Ferreiro`, `Ferreiro Lendario`), Forja de Armas (`UUID` + raridades) e Mercado atomico de Aco Sombrio entre jogadores (104/104 testes, commit `67ed8fd`).
 - **[Sprint 11 & 11.5 - APROVADA]** Modais clicaveis `[C/I/M]`, gate de nivel minimo no Mercado (`minMarketSellLevel = 2`), drop negociavel no Bau do Boss e loader `.glb` multi-malha (107/107 testes, commits `e6250af`..`8712784`).
 - **[Sprint 12 - APROVADA]** Edicao AVATARA no cliente LWJGL + classe `Arcanista` no servidor autoritativo (111/111 testes, commit `676b082`).
-- **[Sprint 13 - CONCLUIDA]** Nova base do cliente 3D em **Godot 4** (`mmo-client-godot/`) estilo Lineage 2 / Shaiya / Avatara conectado diretamente ao `mmo-server` Java (111/111 testes Gradle verdes).
+- **[Sprint 13 - APROVADA]** Nova base do cliente 3D em **Godot 4** (`mmo-client-godot/`) estilo Lineage 2 / Shaiya / Avatara conectado diretamente ao `mmo-server` Java (commits `ec1cb7e`..`294fea7`).
+- **[Sprint 14 - CONCLUIDA]** Heroi 3D esculpido Avatara + Rei Goblin com coroa/aura, 6 skills livres (Free-Cast) com animacoes/VFX 3D + camera shake e HUD AAA ornamentada em ouro/aco (111/111 testes Gradle verdes).

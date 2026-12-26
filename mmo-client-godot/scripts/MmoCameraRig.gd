@@ -79,7 +79,22 @@ func handle_mouse_input(event: InputEvent) -> void:
 		_desired_pitch = clampf(_desired_pitch + mm.relative.y * 0.0055, deg_to_rad(8.0), deg_to_rad(78.0))
 
 
+var _shake_timer: float = 0.0
+var _shake_duration: float = 0.0
+var _shake_intensity: float = 0.0
+
+
+func shake(intensity: float, duration: float) -> void:
+	_shake_intensity = maxf(_shake_intensity, intensity)
+	_shake_duration = maxf(0.05, duration)
+	_shake_timer = maxf(_shake_timer, duration)
+
+
 func _process(delta: float) -> void:
+	if _shake_timer > 0.0:
+		_shake_timer = maxf(0.0, _shake_timer - delta)
+		if _shake_timer <= 0.0:
+			_shake_intensity = 0.0
 	_apply_camera_transform(delta)
 
 
@@ -96,8 +111,18 @@ func _apply_camera_transform(delta: float) -> void:
 		target_pos.y + vert,
 		target_pos.z + horiz * cos(yaw)
 	)
+	var look_target := target_pos
+	if _shake_timer > 0.0 and _shake_duration > 0.0:
+		var decay: float = _shake_timer / _shake_duration
+		var off := Vector3(
+			randf_range(-1.0, 1.0),
+			randf_range(-1.0, 1.0),
+			randf_range(-1.0, 1.0)
+		) * (_shake_intensity * decay)
+		cam_pos += off
+		look_target += off * 0.5
 	camera.global_position = cam_pos
-	camera.look_at(target_pos, Vector3.UP)
+	camera.look_at(look_target, Vector3.UP)
 
 
 func get_forward_xz() -> Vector3:
