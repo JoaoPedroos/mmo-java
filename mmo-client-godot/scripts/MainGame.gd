@@ -69,11 +69,11 @@ func _build_click_marker() -> void:
 
 
 func _wire_network_signals() -> void:
-	net.connection_failed.connect(func(reason: String):
+	net.disconnected_from_server.connect(func(reason: String):
 		hud.show_login_status(reason)
 		hud.push_chat_or_system("Sistema", reason)
 	)
-	net.login_succeeded.connect(func(player_id: String, spawn_pos: Vector3, yaw: float):
+	net.login_success.connect(func(player_id: String, spawn_pos: Vector3, yaw: float, _server_tick: int):
 		_local_player_id = player_id
 		_offline_mode = false
 		hud.hide_login_overlay()
