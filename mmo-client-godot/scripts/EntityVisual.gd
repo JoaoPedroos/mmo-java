@@ -96,7 +96,7 @@ func _build_visual_mesh() -> void:
 	# 1. Tenta carregar modelo .glb real (Goblin esculpido, Bau Dourado ou personagem Mixamo do usuario!)
 	var glb_path := _resolve_glb_path()
 	if not glb_path.is_empty() and ResourceLoader.exists(glb_path):
-		var packed := load(glb_path)
+		var packed: Resource = load(glb_path)
 		if packed is PackedScene:
 			var inst: Node3D = packed.instantiate()
 			if is_boss:

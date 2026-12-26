@@ -113,8 +113,8 @@ func _wire_network_signals() -> void:
 			var col := Color(1.0, 0.28, 0.26) if tgt.is_local_player else (Color(1.0, 0.86, 0.24) if is_skill else Color.WHITE)
 			tgt.spawn_floating_damage("-%d%s" % [dmg, "!" if is_skill else ""], col)
 			tgt.spawn_vfx_burst(Color(0.70, 0.44, 1.0) if is_skill else Color(1.0, 0.82, 0.30), 1.25 if is_skill else 0.85)
-		var atk_name := _entities[atk_id].display_name if _entities.has(atk_id) else "Entidade"
-		var tgt_name := _entities[tgt_id].display_name if _entities.has(tgt_id) else "Alvo"
+		var atk_name: String = str(_entities[atk_id].display_name) if _entities.has(atk_id) else "Entidade"
+		var tgt_name: String = str(_entities[tgt_id].display_name) if _entities.has(tgt_id) else "Alvo"
 		hud.push_chat_or_system("Combate", "%s -> %s -%d HP (%d)" % [atk_name, tgt_name, dmg, rem_hp])
 	)
 	net.chat_message_received.connect(func(sender: String, msg: String):
