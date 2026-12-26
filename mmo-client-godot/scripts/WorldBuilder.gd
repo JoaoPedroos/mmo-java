@@ -452,11 +452,11 @@ func _build_boss_ruins_arena() -> void:
 		add_child(col)
 
 	# 4 Braseiros flamejantes na entrada e interior da Arena do Rei Goblin
-	for offset in [-0.45, 0.45, 2.35, -2.35]:
-		var ang := entrance_ang + offset
-		var r_b := (radius + 0.2) if absf(offset) < 1.0 else (radius - 1.5)
-		var bx := center.x + cos(ang) * r_b
-		var bz := center.z + sin(ang) * r_b
+	for offset: float in [-0.45, 0.45, 2.35, -2.35]:
+		var ang: float = entrance_ang + offset
+		var r_b: float = (radius + 0.2) if absf(offset) < 1.0 else (radius - 1.5)
+		var bx: float = center.x + cos(ang) * r_b
+		var bz: float = center.z + sin(ang) * r_b
 		_add_box(Vector3(bx, 0.85, bz), Vector3(1.1, 1.7, 1.1), -ang, ruin_mat)
 		_add_fire_particles(self, Vector3(bx, 1.85, bz), Color(1.0, 0.34, 0.10), 28)
 
